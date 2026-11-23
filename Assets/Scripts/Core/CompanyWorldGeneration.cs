@@ -1,10 +1,12 @@
 // Added by this fork for the VoreWar mercenary-company conversion.
+// 2026-11-12: Name new campaign towns from the editable shared StreamingAssets list.
 // 2026-11-05: Target five-day town journeys with a short six-town road circuit and two real exits per town (spec 37).
 // 2026-11-05: Compact six-zone placement, bottom-center start, cleared roads and village farms (spec 36).
 // 2026-11-05: Generate coherent 160x120 regions, six spaced towns and continuous roads after terrain (spec 35).
 // See CHANGES.md and License.txt for GPL-3.0 terms; existing artwork attribution remains applicable.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 
 internal static class CompanyWorldGeneration
@@ -43,7 +45,42 @@ internal static class CompanyWorldGeneration
         var lengths = RoadLegLengths(state);
         if (lengths.Count != TownCount || lengths.Any(length => length < 25 || length > 35))
             throw new InvalidOperationException("Town road journeys must stay within 25–35 moves.");
+        NameTowns(state);
         state.Position = state.Towns[0].Tile;
+    }
+
+    static void NameTowns(CompanyCampaign state)
+    {
+        var names = new List<string>();
+        string path = Path.Combine(UnityEngine.Application.streamingAssetsPath, "villageNames.txt");
+        try
+        {
+            if (File.Exists(path))
+                names = File.ReadAllLines(path).Select(name => name.Trim()).Where(name => name.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
+        var chosen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int named = 0;
+        foreach (var town in state.Towns)
+        {
+            if (names.Count == 0) break;
+            int index = state.Next(names.Count);
+            town.Name = names[index];
+            chosen.Add(town.Name);
+            names.RemoveAt(index);
+            named++;
+        }
+        int fallback = 1;
+        foreach (var town in state.Towns.Skip(named))
+        {
+            string name;
+            do { name = "Town " + fallback++; } while (chosen.Contains(name));
+            town.Name = name;
+            chosen.Add(name);
+        }
     }
 
     internal static void ApplyLandUse(CompanyCampaign state)

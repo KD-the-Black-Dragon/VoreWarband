@@ -1,4 +1,6 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-21: Apply ordinary weapon defenses and fractional damage to Vindication strikes.
+// 2026-11-12: Release living swallowed allies even when downed, unless the predator is Greedy.
 // 2026-11-11: Preserve the contained prey's method when logging failed transfers for narrative lookup.
 // 2026-11-07: Protect inborn traits from assimilation and extraction (spec 40D).
 // 2026-11-07: Record escapes and completed digestions for post-battle event evidence (spec 40D).
@@ -1256,17 +1258,6 @@ public class PredatorComponent
         UpdateAlivePrey();
     }
 
-    private bool PreyCanAutoEscape(Prey preyUnit)
-    {
-        foreach (Traits trait in preyUnit.Unit.GetTraits.Where(t => (TraitList.GetTrait(t) != null) && TraitList.GetTrait(t) is INoAutoEscape))
-        {
-            INoAutoEscape callback = (INoAutoEscape)TraitList.GetTrait(trait);
-            if(!callback.CanEscape(preyUnit, actor))
-            return false;
-        }
-        return true;
-    }
-
     public void Digest(string feedType = "")
     {
         AlivePrey = 0;
@@ -1386,7 +1377,7 @@ public class PredatorComponent
                 preyUnit.Unit.InitializeTraits();
 
             }
-            else if (Config.FriendlyRegurgitation && unit.HasTrait(Traits.Greedy) == false && preyUnit.Unit.GetApparentSide(actor.Unit) == actor.Unit.FixedSide && TacticalUtilities.GetMindControlSide(preyUnit.Unit) == -1 && preyUnit.Unit.Health > 0 && preyUnit.Actor.Surrendered == false && PreyCanAutoEscape(preyUnit))
+            else if (Config.FriendlyRegurgitation && !unit.HasTrait(Traits.Greedy) && preyUnit.Unit.GetApparentSide(actor.Unit) == actor.Unit.FixedSide && TacticalUtilities.GetMindControlSide(preyUnit.Unit) == -1 && !preyUnit.Unit.IsDead)
             {
                 State.GameManager.TacticalMode.TacticalStats.RegisterRegurgitation(unit.Side);
                 TacticalUtilities.Log.RegisterRegurgitated(unit, preyUnit.Unit, Location(preyUnit));
@@ -1814,9 +1805,7 @@ public class PredatorComponent
                 int total = 0;
                 for (int strike = 0; strike < 3 && !unit.IsDead; strike++)
                 {
-                    int damage = preyUnit.Actor.WeaponDamageAgainstTarget(actor, false);
-                    total += damage;
-                    actor.Damage(damage);
+                    total += actor.ResolveVindicationStrike(preyUnit.Actor);
                 }
                 TacticalUtilities.Log.RegisterMiscellaneous($"{preyUnit.Unit.Name}'s Vindication struck {unit.Name} for {total} damage.");
             }

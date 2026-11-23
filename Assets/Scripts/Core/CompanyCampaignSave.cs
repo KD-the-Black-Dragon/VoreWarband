@@ -1,4 +1,6 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-20: Preserve mage recruit innate-spell quotes across campaign saves.
+// 2026-11-13: Isolate opt-in startup profiling from personal campaign records.
 // 2026-11-08: Preserve company naming and terminal history fields in saved campaign state (spec 40E).
 // 2026-11-08: Preserve the calendar-difficulty epoch and rules version across save round trips (spec 40F).
 // 2026-11-07: Verify Grudge wage state and trait outcomes survive campaign saves (spec 40D).
@@ -41,6 +43,8 @@ internal static class CompanyCampaignSave
     {
         get
         {
+            if (StartupProfile.Enabled)
+                return Path.Combine(Directory.GetCurrentDirectory(), "StartupProfileData", "CompanyCampaigns");
 #if UNITY_EDITOR
             if (DiagnosticDirectory != null)
             {
@@ -103,7 +107,7 @@ internal static class CompanyCampaignSave
         {
             CompanyCharacter other;
             if (!characters.TryGetValue(c.Id, out other) || c.Unit.Health != other.Unit.Health ||
-                c.Debt != other.Debt || c.BaseWage != other.BaseWage || c.GrudgeWageSurcharge != other.GrudgeWageSurcharge || c.DebtDueDay != other.DebtDueDay ||
+                c.Debt != other.Debt || c.BaseWage != other.BaseWage || c.RecruitInnateSpellCost != other.RecruitInnateSpellCost || c.GrudgeWageSurcharge != other.GrudgeWageSurcharge || c.DebtDueDay != other.DebtDueDay ||
                 c.WarningShownDay != other.WarningShownDay ||
                 c.Unit.TemporaryHealth != other.Unit.TemporaryHealth || c.Unit.Downed != other.Unit.Downed || c.Unit.Digested != other.Unit.Digested || !CompanyInjuries.Same(c.Unit, other.Unit))
                 throw new InvalidDataException("Character health or injuries changed during serialization. The previous checkpoint was preserved.");

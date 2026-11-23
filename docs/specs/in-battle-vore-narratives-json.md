@@ -25,6 +25,7 @@ For the complete parser-verified token inventory, role mappings, pronoun slots, 
 
 - `{actor}` or `{actor.display}`: actor's displayed label with an automatic “the” for generated species/archetype labels; proper names remain unprefixed.
 - `{actor.name}`: exact unit name without an article.
+- `{actor.species}`: individual species name, such as `Avian`, without an article. The same suffix works with the other unit roles.
 - `{actor.he}`, `{actor.him}`, `{actor.his}`, `{actor.himself}`: actor's current unit pronouns. Also available for `target`, `prey`, `contained`, `donor`, `recipient`, and `predator` where that role exists. For example, `{prey.his}`.
 - `{target}` / `{target.display}`: exact target label. `{prey}` refers to a separately logged contained unit when present, or the target for an ordinary vore action. `{contained}` always refers only to the separately logged contained unit, if present.
 - `{name}`, `{Name}`, `{he}`, `{He}`, `{him}`, `{his}`, `{His}`, and `{himself}` are short actor aliases. The older square-bracket spellings such as `[Name]` and `[he]` are also accepted.

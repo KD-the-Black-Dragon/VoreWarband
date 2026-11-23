@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-12: Simplify contract rewards and skip road-encounter summaries while retaining aftermath events.
 // 2026-11-10: Persist and sequence the independent leader-glory Grudge notice after the ordinary post-battle event (spec 40D narrative follow-up).
 // 2026-11-09: Prune boss-contract enemies after result and post-battle event settlement (mission follow-up).
 // 2026-11-09: Keep surviving enemies in their actual battle state when a boss objective is completed (campaign mission follow-up).
@@ -236,15 +237,16 @@ internal sealed class CompanyBattleSession
             battle.PostBattleEvent = CompanyPostBattleTraits.Resolve(state, result, actors);
             battle.GrudgeEvent = CompanyPostBattleTraits.ResolveLeaderGloryGrudge(state, result, actors);
         }
-        battle.Summary = (stalemate ? "Stalemate: everyone remaining fled and survived.\n" : "Battle settled.\n") +
+        battle.Summary = (paid ? "Contract Complete\nYou earned " + contract.Reward + " gold and 1 reputation.\n" :
+            stalemate ? "Stalemate: everyone remaining fled and survived.\n" : "Battle settled.\n") +
             "Enemies defeated: " + (defeated + temporaryEnemies) + "\nMercenaries lost: " + losses.Length + "\n" +
-            (contract == null ? "Road encounter settled. No gold or reputation awarded.\n" : paid ?
-                (contract.Objective == CompanyContractObjective.RoutBoss ? "Boss routed. Contract completed: " : "Contract completed: ") +
-                contract.Reward + " gold paid automatically; reputation +1. Surviving participants gained contract XP.\n" : "The surviving target remains available before its deadline.\n") +
+            (contract != null && !paid ? "The surviving target remains available before its deadline.\n" : "") +
             (leaderLost && !result.Ended ? "The leader requires revival after these results.\n" : "") + result.EndReason;
         if (paid) CompanyContracts.ReleaseCompletedBossForce(result, contract);
         battle.Tactical = null; battle.RandomState = null;
-        battle.Phase = CompanyBattlePhase.Summary; result.InBattle = false; result.Validate();
+        battle.Phase = CompanyBattlePhase.Summary; result.InBattle = false;
+        if (contract == null) Acknowledge(result);
+        result.Validate();
         if (result.Ended) CompanyHistoryStore.ArchiveEnding(result);
         finished = true; view.QueueBattleReturn(result, this);
     }

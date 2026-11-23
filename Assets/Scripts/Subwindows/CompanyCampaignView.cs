@@ -1,4 +1,14 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-13: Prepare the campaign interface during startup without opening a campaign.
+// 2026-11-13: Wait visibly for background audio before entering or resuming battle.
+// 2026-11-12: Center setup controls and company-name text.
+// 2026-11-12: Center new-company setup and confirm returning to the main menu.
+// 2026-11-12: Remove unnecessary campaign setup and status explanations.
+// 2026-11-12: Remove duplicate reputation from the map's contract summary.
+// 2026-11-12: Vertically center company-name and rest-day input text.
+// 2026-11-12: Show reputation and conditionally display debts and injuries in the status bar.
+// 2026-11-12: Initialize campaign buttons in their correct state before display.
+// 2026-11-11: Pre-fill company creation with a shared random name and add a dice reroll control.
 // 2026-11-08: Block campaign battle launch when more than eight company members are active (balance follow-up item 2).
 // 2026-11-08: Remove the overlapping setup-page Load Game action; main-menu Load Game remains available (40E UI follow-up).
 // 2026-11-08: Add company naming, retirement access and durable high-score entry points (spec 40E).
@@ -47,14 +57,16 @@ public sealed class CompanyCampaignView : MonoBehaviour
     internal static CompanyCampaignView ActiveView;
     internal bool HasActiveCompany => state != null && !state.Preview && IsOpen && !setupPage.activeSelf && !mainMenuHistory;
     internal string SaveDirectory { get { return saveDirectory; } }
+    internal void PrepareInterface(StartMode start)
+    { owner = start; if (root == null) { Build(); root.SetActive(false); } }
     internal void PrepareSaveBrowser(StartMode start)
-    { owner = start; if (root == null) { Build(); root.SetActive(false); } ActiveView = this; }
+    { PrepareInterface(start); ActiveView = this; }
     internal void ReturnToMainMenu()
     { Close(); State.GameManager.Start_Mode.ReturnToStart(); }
 
     Text stageBanner;
     internal CompanyCampaign Campaign { get { return state; } }
-    GameObject root, frame, mapPage, setupPage, townPage, companyPage, navigation, townNavigation, statusPanel;
+    GameObject root, frame, headerBar, mapPage, setupPage, townPage, companyPage, navigation, townNavigation, statusPanel;
     CompanyCampaign state;
     readonly CompanyClock clock = new CompanyClock();
     Text heading, message, townHeading, companyText;
@@ -119,6 +131,11 @@ public sealed class CompanyCampaignView : MonoBehaviour
         if (root != null) root.SetActive(false);
         if (owner != null) owner.UI.SetActive(true);
     }
+    void ConfirmMainMenu()
+    {
+        var box = State.GameManager.CreateDialogBox();
+        box.SetData(Close, "Yes", "No", "Return to main menu?\n\nUnsaved progress may be lost.");
+    }
     internal GameObject Panel(string name, Transform parent)
     {
         var go = new GameObject(name, typeof(RectTransform)); go.transform.SetParent(parent, false);
@@ -138,16 +155,47 @@ public sealed class CompanyCampaignView : MonoBehaviour
         text.text = words; text.color = UITheme.Foreground; text.fontSize = size; text.raycastTarget = false;
         return text;
     }
-    internal Button Action(Transform parent, string words, float x, float y, float w, Action callback)
+    internal Button Action(Transform parent, string words, float x, float y, float w, Action callback, bool initiallyEnabled = true)
     {
-        var go = Panel(words, parent); Place(go, x, y, w, 38);
+        var go = Panel(words, parent); go.SetActive(false); Place(go, x, y, w, 38);
         bool chrome = !string.IsNullOrEmpty(words); // Map tile buttons must retain their artwork and fog rendering.
         var image = chrome ? UITheme.Surface(go, UITheme.Control, true) : go.AddComponent<Image>();
         var button = go.AddComponent<Button>(); button.targetGraphic = image;
         if (chrome) UITheme.StyleSelectable(button);
         button.onClick.AddListener(() => { if (!travelling || !chrome) Guard(callback); });
         var label = Label(go.transform, words, 3, 3, w - 6, 32, 17); label.alignment = TextAnchor.MiddleCenter;
+        button.interactable = initiallyEnabled;
+        go.SetActive(true);
         return button;
+    }
+    Button DiceAction(Transform parent, float x, float y, float size, Action callback)
+    {
+        var go = Panel("Randomize company name", parent); Place(go, x, y, size, size);
+        var background = UITheme.Surface(go, UITheme.Control, true);
+        var button = go.AddComponent<Button>(); button.targetGraphic = background;
+        UITheme.StyleSelectable(button);
+        button.onClick.AddListener(() => Guard(callback));
+
+        var face = Panel("Dice face", go.transform); Place(face, 9, 9, size - 18, size - 18);
+        UITheme.Surface(face, UITheme.Accent, true).raycastTarget = false;
+        float dotSize = 4;
+        float far = size - 18 - dotSize - 3;
+        DiceDot(face.transform, 3, 3, dotSize);
+        DiceDot(face.transform, far, 3, dotSize);
+        DiceDot(face.transform, (size - 18 - dotSize) / 2, (size - 18 - dotSize) / 2, dotSize);
+        DiceDot(face.transform, 3, far, dotSize);
+        DiceDot(face.transform, far, far, dotSize);
+        return button;
+    }
+    void DiceDot(Transform parent, float x, float y, float size)
+    {
+        var dot = Panel("Dice dot", parent); Place(dot, x, y, size, size);
+        UITheme.Surface(dot, UITheme.Background).raycastTarget = false;
+    }
+    void RandomizeCompanyName()
+    {
+        string candidate = State.NameGen == null ? "" : State.NameGen.GetRandomCompanyName();
+        companyNameField.text = string.IsNullOrWhiteSpace(candidate) ? "Unnamed Company" : candidate;
     }
     internal GameObject Box(Transform parent, string name, float x, float y, float w, float h, Color color)
     {
@@ -176,13 +224,14 @@ public sealed class CompanyCampaignView : MonoBehaviour
         long max = roster.Sum(c => (long)c.Unit.MaxHealth);
         int wounds = roster.Sum(c => c.Unit.Injuries.Count(CompanyInjuries.Temporary));
         int reserves = state.Members.Count(m => m.Reserve);
-        financesText.text = "Gold: " + state.Gold + " | Wage debt: " + roster.Sum(c => (long)c.Debt) +
+        long wageDebt = roster.Sum(c => (long)c.Debt);
+        financesText.text = "Gold: " + state.Gold + (wageDebt > 0 ? " | Wage debt: " + wageDebt : "") +
             "\nNext bills: " + CompanyEconomy.WeeklyWages(state) + " wages + " + CompanyEconomy.Upkeep(state) + " upkeep" +
-            "\nUpkeep debt: " + state.UpkeepDebt + (state.UpkeepDebt > 0 ? " | Due in " + Math.Max(0, state.UpkeepDueDay - state.ElapsedDays) + " days" : "");
+            (state.UpkeepDebt > 0 ? "\nUpkeep debt: " + state.UpkeepDebt + " | Due in " + Math.Max(0, state.UpkeepDueDay - state.ElapsedDays) + " days" : "");
         conditionText.text = "Members: " + roster.Length + " (" + (roster.Length - reserves) + " active, " + reserves + " reserve)" +
-            "\nHealth: " + hp + "/" + max + " (" + (max == 0 ? 0 : hp * 100 / max) + "%)" + "\nCurrent injuries: " + wounds;
+            "\nHealth: " + hp + "/" + max + " (" + (max == 0 ? 0 : hp * 100 / max) + "%)" + (wounds > 0 ? "\nCurrent injuries: " + wounds : "");
         int days = Math.Max(0, state.NextPayday - state.ElapsedDays);
-        calendarText.text = "Day " + (state.ElapsedDays + 1) + "    Actions: " + state.Actions + "/" + state.DailyActions +
+        calendarText.text = "Reputation: " + state.Reputation + "\nDay " + (state.ElapsedDays + 1) + "    Actions: " + state.Actions + "/" + state.DailyActions +
             "\n" + (state.Preview ? "Map preview" : days == 0 ? "Payday due" : "Payday in " + days + (days == 1 ? " day" : " days")) + (state.Ironman ? "\nIronman" : "");
     }
     void OpenOptions()
@@ -305,32 +354,39 @@ public sealed class CompanyCampaignView : MonoBehaviour
         frame = Panel("Centered campaign frame", root.transform);
         var frameRect = frame.GetComponent<RectTransform>(); frameRect.anchorMin = frameRect.anchorMax = frameRect.pivot = new Vector2(.5f, .5f);
         frameRect.sizeDelta = new Vector2(1280, 800); frameRect.anchoredPosition = Vector2.zero;
-        Box(frame.transform, "Header", 0, 0, 1280, 72, UITheme.Panel);
+        headerBar = Box(frame.transform, "Header", 0, 0, 1280, 72, UITheme.Panel);
         heading = Label(frame.transform, "Mercenary company", 80, 76, 1120, 28, 21);
         message = Label(frame.transform, "", 480, 741, 545, 55, 15);
         stageBanner = Label(frame.transform, "", 30, 640, 1220, 20, 15);
-        Action(frame.transform, "Main menu", 80, 746, 130, Close);
+        Action(frame.transform, "Main menu", 80, 746, 130, ConfirmMainMenu);
         Action(frame.transform, "Help", 222, 746, 100, () => missions.Help(0, setupPage.activeSelf || state == null, management.IsCreatingLeader));
         Action(frame.transform, "Options", 334, 746, 120, OpenOptions);
         setupPage = Panel("Setup", frame.transform);
         Box(setupPage.transform, "Setup surface", 20, 104, 1240, 536, UITheme.Panel);
-        Label(setupPage.transform, "Create your leader, recruit and equip a small company, then choose contracts and fight.\nNumeric tuning is provisional.", 30, 105, 1150, 90);
-        var toggleGo = Panel("Ironman", setupPage.transform); Place(toggleGo, 30, 220, 25, 25);
+        var toggleGo = Panel("Ironman", setupPage.transform);
         var check = UITheme.Surface(toggleGo, UITheme.Control, true);
         ironman = toggleGo.AddComponent<Toggle>(); ironman.targetGraphic = check;
         var mark = Panel("Check", toggleGo.transform); Place(mark, 5, 5, 15, 15);
         ironman.graphic = mark.AddComponent<Image>(); ironman.isOn = false;
         UITheme.StyleCheckmark(ironman); UITheme.StyleSelectable(ironman);
-        Label(setupPage.transform, "Ironman (locked at creation; autosaves only; recovery backups)", 70, 216, 1100, 40);
-        Label(setupPage.transform, "Company name", 30, 272, 220, 30, 17);
-        var companyNameGo = Panel("Company name", setupPage.transform); Place(companyNameGo, 30, 306, 440, 42);
+        var ironmanLabel = Label(setupPage.transform, "Ironman (autosaves only, no manual saves)", 0, 251, 400, 40, 17);
+        float ironmanWidth = Mathf.Ceil(ironmanLabel.preferredWidth) + 4;
+        float ironmanX = (1280 - 25 - 12 - ironmanWidth) / 2;
+        Place(toggleGo, ironmanX, 255, 25, 25);
+        Place(ironmanLabel.gameObject, ironmanX + 37, 251, ironmanWidth, 40);
+        var companyNameLabel = Label(setupPage.transform, "Company Name", 420, 145, 440, 30, 17);
+        companyNameLabel.alignment = TextAnchor.MiddleCenter;
+        var companyNameGo = Panel("Company name", setupPage.transform); Place(companyNameGo, 420, 181, 440, 42);
         UITheme.Surface(companyNameGo, UITheme.Control, true);
         companyNameField = companyNameGo.AddComponent<InputField>(); UITheme.StyleSelectable(companyNameField);
         companyNameField.characterLimit = 64; companyNameField.text = "";
         companyNameField.textComponent = Label(companyNameGo.transform, "", 8, 2, 424, 36, 18);
+        companyNameField.textComponent.alignment = TextAnchor.MiddleCenter;
         var companyPlaceholder = Label(companyNameGo.transform, "Enter a company name", 8, 2, 424, 36, 18);
+        companyPlaceholder.alignment = TextAnchor.MiddleCenter;
         companyPlaceholder.color = UITheme.Muted; companyNameField.placeholder = companyPlaceholder;
-        Action(setupPage.transform, "Create company", 30, 370, 250, () => management.StartCreator(ironman.isOn, companyNameField.text));
+        DiceAction(setupPage.transform, 870, 181, 42, RandomizeCompanyName);
+        Action(setupPage.transform, "Create Company", 515, 310, 250, () => management.StartCreator(ironman.isOn, companyNameField.text));
         mapPage = Panel("World map", frame.transform);
         var viewport = Panel("Map viewport", mapPage.transform); Place(viewport, 80, 156, 1120, 420);
         UITheme.Surface(viewport, UITheme.Background); viewport.AddComponent<RectMask2D>();
@@ -377,6 +433,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
         UITheme.Surface(restInput, UITheme.Control, true);
         var restDays = restInput.AddComponent<InputField>(); UITheme.StyleSelectable(restDays); restDays.contentType = InputField.ContentType.IntegerNumber;
         restDays.characterLimit = 3; restDays.textComponent = Label(restInput.transform, "1", 8, 2, 44, 34, 18); restDays.text = "1";
+        restDays.textComponent.alignment = TextAnchor.MiddleLeft;
         restChosenButton = Action(mapPage.transform, "Rest chosen days", 436, 108, 150, () =>
         {
             int days;
@@ -418,7 +475,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
         Box(statusPanel.transform, "Status background", 80, 0, 1120, 72, UITheme.Panel);
         financesText = Label(statusPanel.transform, "", 96, 9, 330, 60, 17);
         conditionText = Label(statusPanel.transform, "", 454, 5, 420, 66, 17);
-        calendarText = Label(statusPanel.transform, "", 900, 9, 285, 60, 17);
+        calendarText = Label(statusPanel.transform, "", 900, 3, 285, 68, 15);
         var footerRect = statusPanel.GetComponent<RectTransform>(); footerRect.anchorMin = Vector2.zero; footerRect.anchorMax = new Vector2(1, 0);
         footerRect.pivot = new Vector2(0, 1); footerRect.sizeDelta = new Vector2(0, 72); footerRect.anchoredPosition = new Vector2(0, 138);
         navigation.SetActive(false); townNavigation.SetActive(false); statusPanel.SetActive(false);
@@ -428,10 +485,11 @@ public sealed class CompanyCampaignView : MonoBehaviour
         if (management != null) management.Page.SetActive(page == management.Page);
         setupPage.SetActive(page == setupPage); mapPage.SetActive(page == mapPage);
         townPage.SetActive(page == townPage); companyPage.SetActive(page == companyPage);
-        heading.gameObject.SetActive(page == setupPage || page == mapPage);
+        headerBar.SetActive(page != setupPage);
+        heading.gameObject.SetActive(page == mapPage);
         RefreshNavigation(page == townPage);
     }
-    internal void ShowSetup() { Pages(setupPage); heading.text = "Mercenary campaign"; message.text = ""; stageBanner.text = ""; }
+    internal void ShowSetup() { Pages(setupPage); message.text = ""; stageBanner.text = ""; RandomizeCompanyName(); }
 
     void StopTravel()
     {
@@ -532,7 +590,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
         stageBanner.text = ""; heading.text = "World map";
         BindMap();
         var active = state.Contracts.Where(c => c.Status == CompanyContractStatus.Active).ToArray();
-        contractList.text = "Active contracts: " + active.Length + "    Reputation: " + state.Reputation + "\n" +
+        contractList.text = "Active contracts: " + active.Length + "\n" +
             string.Join("    |    ", active.Take(3).Select(c => "Rating " + c.Rating + " · " + c.Reward + " gold · day " + (c.Deadline + 1) +
                 " · (" + c.Tile % state.Width + ", " + c.Tile / state.Width + ")").ToArray()) + (active.Length > 3 ? "    More in Contracts." : "");
         saveButton.interactable = !travelling;
@@ -561,8 +619,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
         Pages(townPage); heading.text = "Town"; stageBanner.text = ""; townHeading.text = town.Name;
         townDetails.text = state.Preview ? "Map preview town" :
             "Recruitment: " + CompanyEconomy.Offers(state, town).Count() + " candidates available\n\n" +
-            "Contracts: " + state.Contracts.Count(c => c.TownId == town.Id && c.Status == CompanyContractStatus.Offered) + " offers available\n\n" +
-            "Visit the merchant for equipment, or arrange treatment for recovering injuries.";
+            "Contracts: " + state.Contracts.Count(c => c.TownId == town.Id && c.Status == CompanyContractStatus.Offered) + " offers available";
     }
     void ShowCompany()
     {
@@ -602,9 +659,10 @@ public sealed class CompanyCampaignView : MonoBehaviour
     internal void LoadCheckpoint(string path) { LoadCheckpoint(path, null); }
     internal void LoadCheckpoint(string path, CompanyCampaign loaded)
     {
+        var candidate = loaded ?? CompanyCampaignSave.LoadForResume(path);
+        if (candidate.InBattle && State.GameManager.SoundManager.WaitForAudio(() => LoadCheckpoint(path, candidate))) return;
         StopTravel();
         mainMenuHistory = false;
-        var candidate = loaded ?? CompanyCampaignSave.LoadForResume(path);
         CompanySaveWorker.Cancel(candidate.Id);
         if (state != null) CompanySaveWorker.Cancel(state.Id);
         string directory = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -618,7 +676,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
             new CompanyBattleSession(this, state).Resume();
         }
         else missions.Resume();
-        message.text = "Company loaded without advancing time.";
+        message.text = "";
         if (!string.IsNullOrEmpty(state.PendingDecision)) management.Decision();
     }
     internal void Install(CompanyCampaign company)
@@ -638,6 +696,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
                 CompanyBattleSession.MaximumCampaignBattleForceSize + ".");
             return;
         }
+        if (State.GameManager.SoundManager.WaitForAudio(LaunchBattle)) return;
         Mutate(() =>
         {
             var battle = state.Battle;
@@ -699,7 +758,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
             RefreshState("Departure acknowledged; a separate wage warning requires your response."); management.Decision(); return;
         }
         state.PendingDecision = null; state.PendingDecisionKind = null; state.PendingCharacterIds = new string[0];
-        clock.Resume(state); RefreshState("Daily update settled. Any remaining rest days wait for your next rest command."); ShowMap();
+        clock.Resume(state); RefreshState(""); ShowMap();
         if (!string.IsNullOrEmpty(state.PendingDecision)) management.Decision();
     }
     void Rest(int days)

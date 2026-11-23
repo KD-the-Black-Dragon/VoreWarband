@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-21: Avoid routes through tiles the unit cannot afford, including the first step this turn.
 // 2026-11-06: Support AI route searches that avoid active ground fire (spec 40C).
 // Modified for the VoreWar mercenary-company conversion.
 // 2026-11-04: Optional reaction-free routes and safe occupied-tile transit, separate from AP costs (spec 30).
@@ -109,6 +110,10 @@ public static class TacticalPathfinder
                     (OpportunityAttacks.AIThreats(actor, new Vec2i(current.X, current.Y)).Any() ||
                      OpportunityAttacks.AIThreats(actor, new Vec2i(adjacentSquare.X, adjacentSquare.Y)).Any())) continue;
                 int additionalCost = flight ? 0 : (TacticalTileInfo.TileCost(new Vec2(adjacentSquare.X, adjacentSquare.Y)) - 1);
+                int stepCost = additionalCost + 1;
+                if (stepCost > actor.CurrentMaxMovement() ||
+                    (current.X == origin.x && current.Y == origin.y && actor.Position.Matches(origin) && stepCost > actor.Movement))
+                    continue;
                 // if this adjacent square is already in the closed list, ignore it
                 if (closedList.FirstOrDefault(l => l.X == adjacentSquare.X && l.Y == adjacentSquare.Y) != null)
                     continue;
@@ -218,6 +223,10 @@ public static class TacticalPathfinder
             foreach (var adjacentSquare in adjacentSquares)
             {
                 int additionalCost = flight ? 0 : (TacticalTileInfo.TileCost(new Vec2(adjacentSquare.X, adjacentSquare.Y)) - 1);
+                int stepCost = additionalCost + 1;
+                if (stepCost > actor.CurrentMaxMovement() ||
+                    (current.X == origin.x && current.Y == origin.y && actor.Position.Matches(origin) && stepCost > actor.Movement))
+                    continue;
                 // if this adjacent square is already in the closed list, ignore it
                 if (closedList.FirstOrDefault(l => l.X == adjacentSquare.X && l.Y == adjacentSquare.Y) != null)
                     continue;

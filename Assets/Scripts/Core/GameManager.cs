@@ -1,4 +1,6 @@
 ﻿// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-13: Load editable recruit background catalogs during startup.
+// 2026-11-13: Add opt-in startup timing and record the first rendered menu frame.
 // 2026-11-04: Add isolated password-gated developer battle/recovery controls (spec 34 slice 2).
 // 2026-10-30: Disable the alternate in-game map editor entry (spec 02B).
 // 2026-10-31: Retire legacy world load/preview and empire campaign entry routes (spec 05A1).
@@ -116,11 +118,22 @@ public class GameManager : MonoBehaviour
 
     void Start()
     {
+        StartupProfile.Mark("Game manager start");
         Start_Mode.UI.SetActive(true);
         currentScene = Start_Mode;
         State.GameManager = this;
+        StartupProfile.Mark("Game state initialized");
         InBattleVoreNarratives.Load();
+        CompanyBiography.Load();
+        StartupProfile.Mark("Narrative catalogs loaded");
+        if (StartupProfile.Enabled) StartCoroutine(RecordFirstMenuFrame());
         Application.wantsToQuit += () => WantsToQuit();
+    }
+
+    System.Collections.IEnumerator RecordFirstMenuFrame()
+    {
+        yield return new WaitForEndOfFrame();
+        StartupProfile.Mark("First menu frame rendered");
     }
 
     void Quit()
@@ -419,4 +432,22 @@ public class GameManager : MonoBehaviour
     }
 
     public void ClearPureTactical() => PureTactical = false;
+}
+
+internal static class StartupProfile
+{
+    internal static readonly bool Enabled = System.Environment.GetEnvironmentVariable("VOREWARBAND_STARTUP_PROFILE") == "1";
+    static readonly System.Diagnostics.Stopwatch Watch = System.Diagnostics.Stopwatch.StartNew();
+    static long previous;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Begin() { Mark("Before initial scene"); }
+
+    internal static void Mark(string stage)
+    {
+        if (!Enabled) return;
+        long elapsed = Watch.ElapsedMilliseconds;
+        Debug.Log("[Startup timing] " + stage + " | total " + elapsed + " ms | since previous " + (elapsed - previous) + " ms");
+        previous = elapsed;
+    }
 }

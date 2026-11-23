@@ -3,14 +3,50 @@
   "contexts": {
     "companyPredator": {
       "oral": {
-        "action": [],
-        "nearDigestion": [],
-        "digestionProgress": [],
-        "digestionComplete": [],
-        "absorptionComplete": [],
-        "escape": [],
+        "action": [
+        "{actor.name} hefts {target.display} overhead like a trophy, tilts {actor.his} head back, and lets {target.him} slide down {actor.his} {hungry} {throat} with a satisfied {growl}.",
+        "{actor.name} {grabs} {target.display}, cracks a grin, and tucks {target.him} away behind a few {sudden} {swallow}s.",
+        "{actor.name} {swallow}s {target.display} whole and pats {actor.his} {greedy} {stomach} twice.",
+        "{actor.name} grins, hefts {target.display} off {target.his} feet, and feeds {target.him} straight into {actor.his} {hungry} {throat}.",
+        "{actor.name} {grabs} {target.display} by the scruff, tilts {actor.his} head back, and {swallow}s {target.him} whole.",
+        "{actor.name} {squeezes} the {delicious} {bulge} of {target.display} down {actor.his} {throat} with one hard swallow.",
+        "{target.display} becomes {stomach}-bound, while {actor.name} sounds a pleased {growl}.",
+        "With a few {greedy} {swallow}s, {target.display} is nothing but a {bulge} sliding down {actor.name}'s {throat}."
+        ],
+        "nearDigestion": [
+        "{target.display} is about to be finished off by {actor.name}'s {greedy} {stomach}.",
+        "{target.display} is moments from melting completely inside {actor.name}'s {greedy} {stomach}.",
+        "{target.display} is moments from surrendering to {actor.name}'s {greedy} {stomach}.",
+        "{actor.name} grins as {actor.he} senses {target.display} in {actor.his} {stomach} won't last much longer.",
+        "Another few moments and {target.display} will be nothing but {chub} for {actor.name}.",
+        "{actor.name}'s {greedy} {stomach} has nearly finished its work on {target.display}.",
+        "{target.display} is on the verge of becoming part of {actor.name}'s {chub} forever."
+        ],
+        "digestionProgress": [
+        "{actor.name} stifles a burp as {actor.his} {greedy} {stomach} continues working on {target.display}."
+        ],
+        "digestionComplete": [
+        "\"Mine,\" {actor.display} growls as {actor.he} pats the {bulge} where {target.display} has finally gone still.",
+        "\"You're definitely mine now,\" {actor.display} coos, and {actor.he} gives {actor.his} {greedy} {stomach} a triumphant slap.",
+        "{actor.display} sighs as {actor.he} feels {target.display} surrender completely to the {greedy} {stomach} around {target.him}.",
+        "The {target.display} {bulge} on {actor.display}'s {stomach} gives one last twitch of resistance, then goes limp for good.",
+        "{actor.display}'s {stomach} ceases its wobbling, and {actor.he} knows that {target.display} belongs to {actor.him} now."
+        ],
+        "absorptionComplete": [
+        "{actor.name} pats {actor.his} {greedy} {stomach}, now finished with {target.display}.",
+        "The weight of {target.display} is gone from {actor.name}'s {stomach}, replaced by {chub}.",
+        "The gurgling of {actor.name}'s {stomach} quiets; {target.display} has been completely absorbed.",
+        "{actor.name}'s {stomach} finishes its work absorbing {target.display}.",
+        "{actor.name}'s {stomach} has finished converting {target.display} into {chub}.",
+        "{actor.name} thinks {actor.his} latest {target.species} {prey} looks better as {actor.species} {chub}.",
+        "\"I do love turning {target.species}s into {chub},\" says {actor.name} as {actor.his} {stomach} finishes off the latest one.",
+        "There's nothing left of {target.display} except the {chub} padding {actor.name}'s frame.",
+        "The last gurgle fades from {actor.name}'s {stomach}; {target.display} isn't coming back from that.",
+        "Another {target.species} down, and more {chub} earned for {actor.name}."
+        ],
+        "escape": ["{target.display} somehow manages to wrestle free from {actor.display}'s {stomach}."],
         "freed": ["{target.display} was freed due to {actor.display} being downed."],
-        "bellyRub": [],
+        "bellyRub": ["{actor.name} rubs {target.display} {greedy} {stomach}."],
         "resist": ["{actor.display} failed to swallow {target.display}."],
         "regurgitated": ["{actor.display} realizes {target.display} is in {actor.his} {stomach} and quickly lets {target.him} out."]
       },
@@ -50,7 +86,7 @@
         "bellyRub": [],
         "resist": ["{actor.display} failed to swallow {target.display}."],
         "regurgitated": ["{actor.display} realizes {target.display} is in {actor.his} {stomach} and quickly lets {target.him} out."]
-      },
+      }},
       "enemySapientPredator": {
         "oral": {
           "action": [],
@@ -100,7 +136,7 @@
           "bellyRub": [],
           "resist": ["{actor.display} failed to swallow {target.display}."],
           "regurgitated": ["{actor.display} realizes an ally is in {actor.his} {stomach} and quickly lets {target.him} out."]
-        },
+        }},
         "enemyAnimalPredator": {
           "oral": {
             "action": [],
@@ -154,5 +190,3 @@
         }
       }
     }
-  }
-}

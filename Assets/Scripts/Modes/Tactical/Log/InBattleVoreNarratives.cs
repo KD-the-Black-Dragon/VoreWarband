@@ -1,4 +1,7 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-13: Expose the species name of each narrative role as a template token.
+// 2026-11-13: Keep valid narrative lines available when another line has an unknown token.
+// 2026-11-11: Render display names from explicit unit name-kind metadata instead of label heuristics.
 // 2026-11-11: Load and validate editable, context- and method-specific in-battle vore narrative catalogs.
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
 using System;
@@ -40,7 +43,6 @@ internal static class InBattleVoreNarratives
 
     static NarrativeDocument narrative;
     static Dictionary<string, string[]> synonyms;
-    static readonly HashSet<string> InvalidEntries = new HashSet<string>(StringComparer.Ordinal);
     static bool loaded;
 
     static Dictionary<string, string[]> BuildRequiredStages()
@@ -139,7 +141,6 @@ internal static class InBattleVoreNarratives
                             string token = match.Groups[1].Value;
                             if (!IsKnownToken(token))
                             {
-                                InvalidEntries.Add(key);
                                 errors.Add(key + " uses unknown placeholder {" + token + "}.");
                             }
                         }
@@ -162,7 +163,7 @@ internal static class InBattleVoreNarratives
         string[] roles = { "actor", "target", "prey", "contained", "donor", "recipient", "predator" };
         string[] parts = lower.Split('.');
         if (parts.Length == 1) return roles.Contains(parts[0]);
-        return parts.Length == 2 && roles.Contains(parts[0]) && (parts[1] == "name" || parts[1] == "display" || parts[1] == "articlename" ||
+        return parts.Length == 2 && roles.Contains(parts[0]) && (parts[1] == "name" || parts[1] == "display" || parts[1] == "articlename" || parts[1] == "species" ||
             parts[1] == "he" || parts[1] == "subject" || parts[1] == "him" || parts[1] == "object" ||
             parts[1] == "his" || parts[1] == "possessive" || parts[1] == "reflexive" || parts[1] == "himself");
     }
@@ -193,9 +194,10 @@ internal static class InBattleVoreNarratives
             narrative.contexts.TryGetValue(parts[0], out contextData) && contextData != null &&
             contextData.TryGetValue(parts[1], out methodData) && methodData != null)
             methodData.TryGetValue(parts[2], out lines);
-        if (InvalidEntries.Contains(key) || lines == null || lines.Length == 0)
+        if (lines == null || lines.Length == 0)
             return "[Missing vore narrative: " + key + "]";
-        var choices = lines.Where(s => !string.IsNullOrWhiteSpace(s)).ToArray();
+        var choices = lines.Where(s => !string.IsNullOrWhiteSpace(s) &&
+            TokenPattern.Matches(NormalizeLegacyTokens(s)).Cast<Match>().All(match => IsKnownToken(match.Groups[1].Value))).ToArray();
         if (choices.Length == 0) return "[Missing vore narrative: " + key + "]";
         int index;
         lock (RandomLock) index = TextRandom.Next(choices.Length);
@@ -244,7 +246,7 @@ internal static class InBattleVoreNarratives
         if (parts.Length == 1 && new[] { "actor", "target", "prey", "contained", "donor", "recipient", "predator" }.Contains(lower))
         {
             Unit roleUnit = RoleUnit(action, lower);
-            value = roleUnit == null ? "" : ArticleName(roleUnit);
+            value = roleUnit == null ? "" : roleUnit.GetDisplayName();
             return true;
         }
         if (parts.Length != 2) return false;
@@ -271,7 +273,8 @@ internal static class InBattleVoreNarratives
     static string UnitToken(Unit unit, string token)
     {
         if (token == "name") return StoredLogTexts.UnitName(unit);
-        if (token == "display" || token == "articlename") return ArticleName(unit);
+        if (token == "display" || token == "articlename") return unit.GetDisplayName();
+        if (token == "species") return SpeciesPolicy.DisplayName(unit.Race);
         if (token == "he" || token == "subject") return Pronoun(unit, 0, "they");
         if (token == "him" || token == "object") return Pronoun(unit, 1, "them");
         if (token == "his" || token == "possessive") return Pronoun(unit, 2, "their");
@@ -284,24 +287,6 @@ internal static class InBattleVoreNarratives
         if (unit == null) return fallback;
         try { return unit.GetPronoun(index); }
         catch { return fallback; }
-    }
-
-    static string ArticleName(Unit unit)
-    {
-        string name = StoredLogTexts.UnitName(unit);
-        if (unit == null || !IsGenericIdentifier(unit, name) || name.StartsWith("the ", StringComparison.OrdinalIgnoreCase)) return name;
-        return "the " + name;
-    }
-
-    static bool IsGenericIdentifier(Unit unit, string name)
-    {
-        string species = SpeciesPolicy.DisplayName(unit.Race);
-        if (string.Equals(name, species, StringComparison.OrdinalIgnoreCase)) return true;
-        string prefix = species + " ";
-        if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return false;
-        string archetype = name.Substring(prefix.Length);
-        return archetype == "Warrior" || archetype == "Archer" || archetype == "Mage" ||
-            archetype == "Warrior (Boss)" || archetype == "Archer (Boss)" || archetype == "Mage (Boss)";
     }
 
     static string GetContext(Unit predator)

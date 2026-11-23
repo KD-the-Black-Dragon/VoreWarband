@@ -1,7 +1,13 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-23: Enforce the shared summon limit before paying for a spell.
+// 2026-11-21: Resolve Vindication strikes with ordinary weapon armor and fractional damage handling.
+// 2026-11-21: Add editor-only switches for isolated combat balance experiments.
+// 2026-11-20: Preserve fractional weapon and spell damage through armor and combat saves; apply combat specialties.
+// 2026-11-12: Trigger Berserk at or below half health.
 // 2026-11-08: Display company weapon art for the last melee or ranged weapon used.
 // 2026-11-07: Keep inborn traits out of form-based trait sharing (spec 40D).
 // 2026-11-07: Persist per-actor evidence for post-battle trait progression (spec 40D).
+// 2026-11-20: Apply defender intelligence to critical-hit chance and regenerate combat mana.
 // 2026-11-09: Allow AI accuracy previews from proposed tiles without moving the actor (tactical AI review).
 // 2026-11-09: Release all living occupants immediately on every new Downed transition (tactical AI follow-up).
 // 2026-11-10: Record spell activity once per cast for post-battle event eligibility (spec 40D narrative follow-up).
@@ -952,6 +958,9 @@ public class Actor_Unit
         }
 
         float shift = Unit.TraitBoosts.Incoming.MagicShift + attacker.Unit.TraitBoosts.Outgoing.MagicShift + modifier + TagConditionChecker.ApplyTagEffect(Unit, attacker.Unit, UnitTagModifierEffect.MagicShift);
+#if UNITY_EDITOR
+        if (WarbandBalanceExperiment.Active) { shift -= 1; attackStat += 15; defenseStat += 15; }
+#endif
         return Mathf.Clamp01((float)attackStat / (attackStat + (defenseStat * (1 + shift))) - DazzlePenalty(attacker) +
             TieredTraits.Amount(attacker.Unit, TierEffect.MagicAccuracy) - CompanyInjuries.AccuracyPenalty(attacker.Unit) +
             (TacticalUtilities.TreatAsHostile(attacker, this) ? TieredTraits.Amount(Unit, TierEffect.AttackAccuracyReceived) -
@@ -1046,6 +1055,10 @@ public class Actor_Unit
         else
             defenderBonusShift += Unit.TraitBoosts.Incoming.MeleeShift + attacker.Unit.TraitBoosts.Outgoing.MeleeShift + mod + TagConditionChecker.ApplyTagEffect(Unit, attacker.Unit, UnitTagModifierEffect.MeleeShift);
 
+#if UNITY_EDITOR
+        if (WarbandBalanceExperiment.Active) defenderBonusShift -= 1;
+#endif
+
         if (Unit.HasTrait(Traits.AllOutFirstStrike))
         {
             if (HasAttackedThisCombat)
@@ -1094,7 +1107,10 @@ public class Actor_Unit
         else
             adjustment = (1 / ratio) - 1;
 
-        float oddsReductionFactor = (3 * adjustment) + defenderBonusShift; //Lower factor is increased odds
+        float oddsReductionFactor = (3 * adjustment) + defenderBonusShift;
+#if UNITY_EDITOR
+        if (WarbandBalanceExperiment.Active) oddsReductionFactor -= adjustment;
+#endif //Lower factor is increased odds
         float odds = minimumOdds + (maximumBoost / (1 + Mathf.Pow(2, oddsReductionFactor)));
 
         if (attacker.Unit.HasTrait(Traits.Farsighted))
@@ -1177,12 +1193,26 @@ public class Actor_Unit
         return Mathf.Clamp01(accuracy - DazzlePenalty(attacker));
     }
 
-    public int WeaponDamageAgainstTarget(Actor_Unit target, bool ranged, float multiplier = 1, bool forceBite = false, bool opportunity = false)
+    // Vindication always lands; its damage follows the same armor and fractional-hit path as melee.
+    internal int ResolveVindicationStrike(Actor_Unit attacker)
     {
-        int damage;
+        double exact = attacker.WeaponDamagePrecise(this, false);
+        int resolved;
+        ResolveDamage((int)Math.Floor(exact), false, true, DamageTypes.Generic, true, true, out resolved, exact);
+        return resolved;
+    }
+
+    public int WeaponDamageAgainstTarget(Actor_Unit target, bool ranged, float multiplier = 1, bool forceBite = false, bool opportunity = false)
+    { return (int)Math.Floor(WeaponDamagePrecise(target, ranged, multiplier, forceBite, opportunity)); }
+
+    double WeaponDamagePrecise(Actor_Unit target, bool ranged, float multiplier = 1, bool forceBite = false, bool opportunity = false)
+    {
+        double damage;
+        // Keep animal natural attacks at their existing baseline until their own balance pass.
+        int statScale = WarbandStats.IsAnimal(Unit) ? 60 : 30;
         if (ranged)
         {
-            float damageScalar = Unit.TraitBoosts.Outgoing.RangedDamage * target.Unit.TraitBoosts.Incoming.RangedDamage;
+            float damageScalar = Unit.TraitBoosts.Outgoing.RangedDamage * target.Unit.TraitBoosts.Incoming.RangedDamage * WarbandStats.WeaponSpecialty(Unit, true);
 			damageScalar *= multiplier;
 			damageScalar *= TagConditionChecker.ApplyTagEffect(Unit, target.Unit, UnitTagModifierEffect.RangedDamageMult);
             if (Unit.HasTrait(Traits.AllOutFirstStrike) && HasAttackedThisCombat == false)
@@ -1230,19 +1260,26 @@ public class Actor_Unit
             {statBoost = Unit.GetStat(Stat.Intelligence);}
             if (Unit.HasTrait(Traits.Finesse))
             { statBoost = (int)(Unit.GetStat(Stat.Strength) * .8f + Unit.GetStat(Stat.Agility) * .3f) + (Unit.HasTrait(Traits.SpellBlade) ? Unit.GetStat(Stat.Intelligence) / 2 : 0); }
-            damage = (int)(damageScalar * (BestRanged?.Damage ?? 2) * (60 + statBoost) / 60);
+            damage = damageScalar * (BestRanged?.Damage ?? 2) * (statScale + statBoost) / statScale;
+#if UNITY_EDITOR
+            if (WarbandBalanceExperiment.Active && !WarbandStats.IsAnimal(Unit))
+                damage = damageScalar * (BestRanged?.Damage ?? 2) * (44.0 / 30) * (90 + statBoost) / 104;
+#endif
 
             if (target.Unit.GetStatusEffect(StatusEffectType.Staggering) != null)
             {
-                damage += (int)(damage * 0.2f);
+                damage += damage * 0.2;
             }
 
         }
         else
         {
 
-            float damageScalar = Unit.TraitBoosts.Outgoing.MeleeDamage * target.Unit.TraitBoosts.Incoming.MeleeDamage;
+            float damageScalar = (WarbandStats.IsAnimal(Unit) ? 1f : 1.25f) * Unit.TraitBoosts.Outgoing.MeleeDamage * target.Unit.TraitBoosts.Incoming.MeleeDamage * WarbandStats.WeaponSpecialty(Unit, false);
             damageScalar *= TagConditionChecker.ApplyTagEffect(Unit, target.Unit, UnitTagModifierEffect.MeleeDamageMult);
+#if UNITY_EDITOR
+            if (WarbandBalanceExperiment.Active && !WarbandBalanceExperiment.PreserveMelee && !WarbandStats.IsAnimal(Unit)) damageScalar *= 1.05f / 1.25f;
+#endif
 
             if (Unit.HasTrait(Traits.AllOutFirstStrike) && HasAttackedThisCombat == false)
                 damageScalar *= 5;
@@ -1298,7 +1335,7 @@ public class Actor_Unit
             }
             if (forceBite)
             {
-                damage = (int)(damageScalar * State.World.ItemRepository.Bite.Damage * (60 + Unit.GetStat(Stat.Strength)) / 60);
+                damage = damageScalar * State.World.ItemRepository.Bite.Damage * (statScale + Unit.GetStat(Stat.Strength)) / statScale;
             }
             else
             {
@@ -1309,7 +1346,11 @@ public class Actor_Unit
                 {statBoost = Unit.GetStat(Stat.Intelligence);}
                 if (Unit.HasTrait(Traits.Finesse))
                 { statBoost = (int)(Unit.GetStat(Stat.Strength) * .8f + Unit.GetStat(Stat.Agility) * .3f) + (Unit.HasTrait(Traits.SpellBlade) ? Unit.GetStat(Stat.Intelligence) / 2 : 0); }
-                damage = (int)(damageScalar * BestMelee.Damage * (60 + statBoost) / 60);
+                damage = damageScalar * BestMelee.Damage * (statScale + statBoost) / statScale;
+#if UNITY_EDITOR
+                if (WarbandBalanceExperiment.Active && !WarbandStats.IsAnimal(Unit))
+                    damage = damageScalar * BestMelee.Damage * (44.0 / 30) * (60 + statBoost) / 74;
+#endif
             }
 
 
@@ -1317,7 +1358,7 @@ public class Actor_Unit
 
             if (target.Unit.GetStatusEffect(StatusEffectType.Staggering) != null)
             {
-                damage += (int)(damage * 0.2f);
+                damage += damage * 0.2;
             }
         }
 
@@ -1335,11 +1376,11 @@ public class Actor_Unit
             if (stat_diff >= 25)
             {
                 float ss_bonus = 0.25f * (current_weapon_class == 0 ? 3 : 1);
-                damage += (int)(damage * ss_bonus);
+                damage += damage * ss_bonus;
             }
             else if (stat_diff > 0)
             {
-                damage += (int)(damage * (stat_diff/ (current_weapon_class == 0 ? 33 : 100)));
+                damage += damage * (stat_diff / (current_weapon_class == 0 ? 33.0 : 100.0));
             }
         }
 
@@ -1353,7 +1394,7 @@ public class Actor_Unit
 
         if (Unit.HasTrait(Traits.Fervor))
         {
-            damage = (int)Math.Ceiling(damage * .25f);
+            damage *= .25;
 
             int adj = TacticalUtilities.UnitsWithinTiles(Position, 1).Where(u => u.Unit.IsEnemyOfSide(Unit.Side)).Count();
             damage *= adj != 0 ? adj : 1;
@@ -1370,7 +1411,7 @@ public class Actor_Unit
             if (sizeDiff > Config.SizeDamageLowerBound)
             {
                 float damMod = 0;
-                int bonusDamage = 0;
+                double bonusDamage = 0;
                 if (Unit.HasTrait(Traits.Crusher))
                 {
                     damMod = (sizeDiff / Config.SizeDamageInterval) * Config.SizeDamageMod;
@@ -1391,13 +1432,13 @@ public class Actor_Unit
                     {
                         damMod *= 0.25f;
                     }
-                    bonusDamage = (int)Math.Round(damage * damMod);
+                    bonusDamage = damage * damMod;
                 }
                 else
                 {
                     if (Config.SizeDamageInverse && !Unit.HasTrait(Traits.GiantSlayer))
                     {
-                        bonusDamage = (int)Math.Round(damage * damMod) * -1;
+                        bonusDamage = damage * damMod * -1;
                     }
                 }
                 damage += bonusDamage;
@@ -1406,12 +1447,12 @@ public class Actor_Unit
         else if (Unit.HasTrait(Traits.GiantSlayer) && BodySize() < target.BodySize()) // Setting off GiantSlayer Version
         {
             float sizeDiff = Math.Abs(BodySize() - target.BodySize());
-            damage = (int)Math.Round(damage * (1 + (.01f * Math.Min(sizeDiff, 25))));
+            damage *= 1 + (.01f * Math.Min(sizeDiff, 25));
         }
         else if (Unit.HasTrait(Traits.Crusher) && BodySize() > target.BodySize()) // Setting off Crusher Version
         {
             float sizeDiff = Math.Abs(BodySize() - target.BodySize());
-            damage = (int)Math.Round(damage * (1 + (.01f * Math.Min(sizeDiff, 25))));
+            damage *= 1 + (.01f * Math.Min(sizeDiff, 25));
         }
 
         if (target.Unit.HasTrait(Traits.Multifaceted) && target.Unit.IsHighestStat(Stat.Strength))
@@ -1419,8 +1460,7 @@ public class Actor_Unit
             int tenP = (int)Math.Round(target.Unit.Health * 0.1f);
             if (damage > tenP) // Check if damage is over 10% current
             {
-                int mitigation = damage - tenP;
-                mitigation = (int)Math.Floor(mitigation * 0.5f);
+                double mitigation = (damage - tenP) * 0.5;
                 damage -= mitigation;
             }
         }
@@ -1819,15 +1859,19 @@ public class Actor_Unit
                 CompanyPostBattleTraits.RecordIncomingAttack(target, freeAttack);
                 grazebool = result == 3; critbool = result == 2;
                 damageMultiplier *= ResultDamageMultiplier(target, result);
-                int damage = WeaponDamageAgainstTarget(target, true, multiplier: damageMultiplier);
+                double exactDamage = WeaponDamagePrecise(target, true, multiplier: damageMultiplier);
+                int damage = (int)Math.Floor(exactDamage);
 
                 EquipmentFunctions.CheckEquipment(Unit, EquipmentActivator.OnRangedAttack, new object[] { this, target, damage });
 
                 if (Unit.GetStatusEffect(StatusEffectType.Sharpness) != null)
-                    damage += damage * (Unit.GetStatusEffect(StatusEffectType.Sharpness).Duration / 100);
+                {
+                    exactDamage += exactDamage * (Unit.GetStatusEffect(StatusEffectType.Sharpness).Duration / 100);
+                    damage = (int)Math.Floor(exactDamage);
+                }
                 State.GameManager.SoundManager.PlaySwing(this);
                 bool wasDowned = target.Unit.Downed;
-                if (target.Defend(this, ref damage, true, out float chance, canKill, result != 0, resolvedChance, result != 3))
+                if (target.Defend(this, ref damage, true, out float chance, canKill, result != 0, resolvedChance, result != 3, exactDamage))
                 {
                     CompanyPostBattleTraits.RecordDamageDealt(this, true, Mathf.Min(damage, remainingHealth));
                     if (!wasDowned && target.Unit.Downed) CompanyPostBattleTraits.RecordDownedBy(this, true, false);
@@ -1916,10 +1960,14 @@ public class Actor_Unit
                 CompanyPostBattleTraits.RecordIncomingAttack(target, freeAttack);
                 grazebool = result == 3; critbool = result == 2;
                 damageMultiplier *= ResultDamageMultiplier(target, result);
-                int damage = WeaponDamageAgainstTarget(target, false, multiplier: damageMultiplier, forceBite: forceBite, opportunity: freeAttack);
+                double exactDamage = WeaponDamagePrecise(target, false, multiplier: damageMultiplier, forceBite: forceBite, opportunity: freeAttack);
+                int damage = (int)Math.Floor(exactDamage);
 
                 if (Unit.GetStatusEffect(StatusEffectType.Sharpness) != null)
-                    damage += damage * (Unit.GetStatusEffect(StatusEffectType.Sharpness).Duration / 50);
+                {
+                    exactDamage += exactDamage * (Unit.GetStatusEffect(StatusEffectType.Sharpness).Duration / 50);
+                    damage = (int)Math.Floor(exactDamage);
+                }
 
                 EquipmentFunctions.CheckEquipment(Unit, EquipmentActivator.OnMeleeAttack, new object[] { this, target, damage });
                 bool blocked = false;
@@ -1929,6 +1977,7 @@ public class Actor_Unit
                     if (State.Rand.NextDouble() < blockchance)
                     {
                         blocked = true;
+                        exactDamage /= 2;
                         damage /= 2;
                         if (!freeAttack) Movement = 0;
                     }
@@ -1946,7 +1995,7 @@ public class Actor_Unit
                     if (!freeAttack && !Surrendered && SelfPrey == null) Movement = movementholder; // Do not revive incapacitated attackers.
                 }
                 bool wasDowned = target.Unit.Downed;
-                if (target.Defend(this, ref damage, false, out float chance, canKill, result != 0, resolvedChance, result != 3))
+                if (target.Defend(this, ref damage, false, out float chance, canKill, result != 0, resolvedChance, result != 3, exactDamage))
                 {
                     CompanyPostBattleTraits.RecordDamageDealt(this, false, Mathf.Min(damage, remainingHealth));
                     if (!wasDowned && target.Unit.Downed) CompanyPostBattleTraits.RecordDownedBy(this, false, false);
@@ -2151,15 +2200,18 @@ public class Actor_Unit
     }
 
     internal int ApplySpellTraitDamage(Actor_Unit attacker, int damage)
+    { return (int)Math.Floor(ApplySpellTraitDamagePrecise(attacker, damage)); }
+
+    double ApplySpellTraitDamagePrecise(Actor_Unit attacker, double damage)
     {
         return Math.Max(1, damage - CompanyInjuries.DamagePenalty(attacker.Unit) + (int)TieredTraits.Amount(attacker.Unit, TierEffect.MagicDamage) +
             (int)TieredTraits.Amount(Unit, TierEffect.MagicDamageReceived));
     }
 
-    int ScaleSpellDamage(Actor_Unit attacker, int damage, float pendingMultiplier = 1)
+    double ScaleSpellDamage(Actor_Unit attacker, double damage, float pendingMultiplier = 1)
     {
-        damage = (int)(damage * attacker.Unit.TraitBoosts.Outgoing.MagicDamage * Unit.TraitBoosts.Incoming.MagicDamage *
-            pendingMultiplier * TagConditionChecker.ApplyTagEffect(attacker.Unit, Unit, UnitTagModifierEffect.MagicDamageMult));
+        damage = damage * WarbandStats.MagicSpecialty(attacker.Unit) * attacker.Unit.TraitBoosts.Outgoing.MagicDamage * Unit.TraitBoosts.Incoming.MagicDamage *
+            pendingMultiplier * TagConditionChecker.ApplyTagEffect(attacker.Unit, Unit, UnitTagModifierEffect.MagicDamageMult);
         if (attacker.Unit.HasTrait(Traits.Multifaceted) && attacker.Unit.IsHighestStat(Stat.Intelligence))
             damage += (int)Math.Round(Unit.GetStat(Stat.Intelligence) * .1f);
         return damage;
@@ -2167,22 +2219,22 @@ public class Actor_Unit
 
     // Expected damage on a successful hit, not hit chance. Never executes equipment callbacks,
     // spends mana, rolls RNG or mutates trait/status/barrier state.
-    internal int PreviewSpellDamage(Actor_Unit attacker, int damage, DamageTypes type)
+    internal int PreviewSpellDamage(Actor_Unit attacker, double damage, DamageTypes type)
     {
         if (TacticalUtilities.SneakAttackCheck(attacker.Unit, Unit)) damage *= 3;
         float pending = Unit.GetStatusEffect(StatusEffectType.Fractured) != null ? 1.50f : Unit.HasTrait(Traits.Crystaline) ? .75f : 1f;
-        damage = ScaleSpellDamage(attacker, damage, pending);
+        double exactDamage = ScaleSpellDamage(attacker, damage, pending);
         int mana = Unit.Mana;
         if (attacker.Unit.HasTrait(Traits.ManaBurn))
         {
-            int cost = Unit.ManaCost(damage / 2);
+            int cost = Unit.ManaCost((int)exactDamage / 2);
             if (mana >= cost) mana -= cost;
-            else damage += damage / 2;
+            else exactDamage += exactDamage / 2;
         }
-        damage = ApplySpellTraitDamage(attacker, damage);
-        damage = ElementalDamage(damage, type);
-        damage -= ManaBarrierReduction(damage, mana);
-        return (int)Math.Round(CompanyEquipment.ExpectedAfterArmor(damage, CompanyEquipment.ArmorClass(Unit), Unit.Barrier));
+        exactDamage = ApplySpellTraitDamagePrecise(attacker, exactDamage);
+        exactDamage = ElementalDamagePrecise(exactDamage, type);
+        exactDamage -= ManaBarrierReduction((int)Math.Floor(exactDamage), mana);
+        return (int)Math.Round(CompanyEquipment.ExpectedAfterArmor(exactDamage, CompanyEquipment.ArmorClass(Unit), Unit.Barrier));
     }
 
     internal int PreviewHitDamage(int damage)
@@ -2191,8 +2243,14 @@ public class Actor_Unit
         return (int)Math.Round(CompanyEquipment.ExpectedAfterArmor(damage, CompanyEquipment.ArmorClass(Unit), Unit.Barrier));
     }
 
+    internal int PreviewHitDamage(double damage)
+    {
+        damage -= ManaBarrierReduction((int)Math.Floor(damage), Unit.Mana);
+        return (int)Math.Round(CompanyEquipment.ExpectedAfterArmor(damage, CompanyEquipment.ArmorClass(Unit), Unit.Barrier));
+    }
+
     internal int PreviewWeaponDamageAgainstTarget(Actor_Unit target, bool ranged, float multiplier = 1, bool opportunity = false)
-    { return target.PreviewHitDamage(WeaponDamageAgainstTarget(target, ranged, multiplier, opportunity: opportunity)); }
+    { return target.PreviewHitDamage(WeaponDamagePrecise(target, ranged, multiplier, opportunity: opportunity)); }
 
     internal bool DefendDamageSpell(DamageSpell spell, Actor_Unit attacker, int damage)
     {
@@ -2225,20 +2283,29 @@ public class Actor_Unit
             {
                 Unit.TraitBoosts.Incoming.MagicDamage *= 1.50f;
             }
-            damage = ScaleSpellDamage(attacker, damage);
+            double rawDamage = damage;
+#if UNITY_EDITOR
+            if (WarbandBalanceExperiment.Active && WarbandBalanceExperiment.HasSpellCurve(spell))
+            {
+                rawDamage = WarbandBalanceExperiment.SpellDamage(spell, attacker, damage);
+                if (TacticalUtilities.SneakAttackCheck(attacker.Unit, Unit)) rawDamage *= 3;
+            }
+#endif
+            double exactDamage = ScaleSpellDamage(attacker, rawDamage);
             if (attacker.Unit.HasTrait(Traits.ManaBurn))
             {
-                if (!Unit.SpendMana(damage/2))
+                if (!Unit.SpendMana((int)exactDamage/2))
                 {
-                    damage += damage / 2; 
+                    exactDamage += exactDamage / 2;
                 }
             }
-            damage = ApplySpellTraitDamage(attacker, damage);
+            exactDamage = ApplySpellTraitDamagePrecise(attacker, exactDamage);
+            damage = (int)Math.Floor(exactDamage);
             EquipmentFunctions.CheckEquipment(Unit, EquipmentActivator.WhenHitBySpellDamage, new object[] { this, attacker, damage });
             int remainingHealth = Unit.Health;
             bool wasDowned = Surrendered;
             damage = Math.Max(1, damage);
-            ResolveDamage(damage, true, true, spell.DamageType, true, true, out damage);
+            ResolveDamage(damage, true, true, spell.DamageType, true, true, out damage, exactDamage);
             CompanyPostBattleTraits.RecordMagicDamage(attacker, Mathf.Min(damage, remainingHealth));
             if (!wasDowned && Surrendered) CompanyPostBattleTraits.RecordDownedBy(attacker, false, true);
             State.GameManager.TacticalMode.TacticalStats.RegisterHit(spell, Mathf.Min(damage, remainingHealth), attacker.Unit.Side);
@@ -2377,7 +2444,7 @@ public class Actor_Unit
         return false;
     }
 
-    public bool Defend(Actor_Unit attacker, ref int damage, bool ranged, out float chance, bool canKill = true, bool? resolvedHit = null, float resolvedChance = 0, bool canCauseInjury = true)
+    public bool Defend(Actor_Unit attacker, ref int damage, bool ranged, out float chance, bool canKill = true, bool? resolvedHit = null, float resolvedChance = 0, bool canCauseInjury = true, double? preciseDamage = null)
     {
         EquipmentFunctions.CheckEquipment(Unit, ranged ? EquipmentActivator.WhenRangedAttacked : EquipmentActivator.WhenMeleeAttacked, new object[] { this, attacker, damage });
 
@@ -2402,7 +2469,7 @@ public class Actor_Unit
             EquipmentFunctions.CheckEquipment(Unit, ranged ? EquipmentActivator.WhenRangedHit : EquipmentActivator.WhenMeleeHit, new object[] { this, attacker, damage });
 
             damage = Math.Max(1, damage);
-            ResolveDamage(damage, false, canKill, DamageTypes.Generic, true, canCauseInjury, out damage);
+            ResolveDamage(damage, false, canKill, DamageTypes.Generic, true, canCauseInjury, out damage, preciseDamage);
             if (canKill == false && attacker.Unit.HasTrait(Traits.VenomousBite))
             {
                 Unit.ApplyStatusEffect(StatusEffectType.Poisoned, 3, 3);
@@ -2828,7 +2895,7 @@ public class Actor_Unit
 
         NewTurnPreMPTraits();
 
-        Unit.RestoreMana(Unit.TraitBoosts.ManaRegen);
+        Unit.RegenerateCombatMana();
         if (SelfPrey == null) // Restore stamina and proc regen if the unit isn't vored
         {
             Unit.RestoreStamPct(0.1f);
@@ -3127,6 +3194,18 @@ public class Actor_Unit
         return damage;
     }
 
+    double ElementalDamagePrecise(double damage, DamageTypes damageType)
+    {
+        switch (damageType)
+        {
+            case DamageTypes.Fire: return damage * Unit.TraitBoosts.FireDamageTaken;
+            case DamageTypes.Ice: return damage * Unit.TraitBoosts.IceDamageTaken;
+            case DamageTypes.Elec: return damage * Unit.TraitBoosts.ElecDamageTaken * (Unit.GetStatusEffect(StatusEffectType.Static) != null ? 1.5 : 1.0);
+            case DamageTypes.Poison: return Unit.HasTrait(Traits.PoisonSpit) ? 0 : damage;
+            default: return damage;
+        }
+    }
+
     int ManaBarrierReduction(int damage, int mana)
     {
         float fraction = Unit.MaxMana > 0 ? mana / (float)Unit.MaxMana : 0;
@@ -3149,7 +3228,7 @@ public class Actor_Unit
         return ResolveDamage(damage, spellDamage, canKill, damageType, damagingHit, canCauseInjury, out resolved);
     }
 
-    bool ResolveDamage(int damage, bool spellDamage, bool canKill, DamageTypes damageType, bool damagingHit, bool canCauseInjury, out int resolved)
+    bool ResolveDamage(int damage, bool spellDamage, bool canKill, DamageTypes damageType, bool damagingHit, bool canCauseInjury, out int resolved, double? preciseDamage = null)
     {
         resolved = 0;
         if (Unit.IsDead)
@@ -3161,8 +3240,15 @@ public class Actor_Unit
             //Debug.Log("Attack performed on target that was already dead");
             return false;
         }        
-        int modifiedDamage = CalculateDamageWithResistance(damage, damageType);
-        if (damagingHit) modifiedDamage = CompanyEquipment.Deflect(Unit, modifiedDamage);
+        double afterResistance;
+        if (preciseDamage.HasValue)
+        {
+            afterResistance = ElementalDamagePrecise(preciseDamage.Value, damageType);
+            int reduction = ManaBarrierReduction((int)Math.Floor(afterResistance), Unit.Mana);
+            if (reduction > 0 && Unit.SpendMana(reduction)) afterResistance -= reduction;
+        }
+        else afterResistance = CalculateDamageWithResistance(damage, damageType);
+        int modifiedDamage = damagingHit ? Unit.ResolveFractionalHit(CompanyEquipment.Deflect(Unit, afterResistance)) : (int)afterResistance;
         resolved = modifiedDamage;
         if (damageType != DamageTypes.Mutual)//Prevents damage from flashing every unit.
             UnitSprite.DisplayDamage(modifiedDamage, spellDamage);
@@ -3188,7 +3274,7 @@ public class Actor_Unit
         }
         if (Unit.HasTrait(Traits.Berserk) && GoneBerserk == false)
         {
-            if (Unit.HealthPct < .5f)
+            if (Unit.HealthPct <= .5f)
             {
                 GoneBerserk = true;
                 Unit.ApplyStatusEffect(StatusEffectType.Berserk, 1, 3);
@@ -3351,7 +3437,7 @@ public class Actor_Unit
         return ratio / 10;
     }
     public float CritCheck(Actor_Unit actor, Actor_Unit target)
-    { return WarbandStats.CriticalChance(actor.Unit); }
+    { return WarbandStats.CriticalChance(actor.Unit, target.Unit); }
 
     public float GrazeCheck(Actor_Unit actor, Actor_Unit target)
     { return 0; } // Legacy caller compatibility: grazes no longer have a separate stat chance.
@@ -3389,6 +3475,7 @@ public class Actor_Unit
 
     internal bool CastSpell(Spell spell, Actor_Unit target)
     {
+        if (!spell.AvailableFor(this)) return false;
         if (Unit.SpendMana(spell.ManaCost) == false && spell.IsFree != true)
             return false;
         CompanyPostBattleTraits.RecordSpellCast(this, false);
@@ -3731,3 +3818,21 @@ public class Actor_Unit
         
     }
 }
+
+#if UNITY_EDITOR
+// Enabled only by the isolated balance-audit command line; never present in player builds.
+internal static class WarbandBalanceExperiment
+{
+    internal static readonly bool Active = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-balanceCandidate") >= 0;
+    internal static readonly bool PreserveMelee = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-balanceMeleeBaseline") >= 0;
+    internal static bool HasSpellCurve(DamageSpell spell)
+    { return spell.SpellType == SpellTypes.PowerBolt || spell.SpellType == SpellTypes.Fireball || spell.SpellType == SpellTypes.LightningBolt; }
+    internal static double SpellDamage(DamageSpell spell, Actor_Unit actor, double current)
+    {
+        int intelligence = actor.Unit.GetStat(Stat.Intelligence);
+        if (spell.SpellType == SpellTypes.PowerBolt) return 3.0 * (30 + intelligence) / 44;
+        if (spell.SpellType == SpellTypes.Fireball || spell.SpellType == SpellTypes.LightningBolt) return 6.0 * (110 + intelligence) / 124;
+        return current;
+    }
+}
+#endif

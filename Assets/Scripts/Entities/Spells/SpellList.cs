@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-23: Apply shared summon limits and top-tier summon mana cost.
+// 2026-11-20: Cap spell targeting range at five tiles.
+// 2026-11-11: Preserve explicit name-kind metadata when creating a named doppelganger.
 // 2026-11-09: Retire redundant spells and standardize active spell damage types (spell review).
 // 2026-11-06: Clarify battle-only mending recovery for the spellbook catalog (spec 40C).
 // Modified for the VoreWar mercenary-company conversion.
@@ -149,7 +152,7 @@ static class SpellList
             SpellType = SpellTypes.Fireball,
             Description = "Deals damage in an area",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             AreaOfEffect = 1,
             Tier = 1,
             Resistable = true,
@@ -175,7 +178,7 @@ static class SpellList
             SpellType = SpellTypes.PowerBolt,
             Description = "Deals damage to a single target, not resistable",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(6),
+            Range = new Range(5),
             AreaOfEffect = 0,
             Tier = 1,
             Resistable = false,
@@ -195,7 +198,7 @@ static class SpellList
             SpellType = SpellTypes.Icicle,
             Description = "Deals ice damage to a single target, 1 in 3 chance to freeze target. Frozen units cannot take any actions or dodge, but take reduced damage and are slightly harder to eat.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(8),
+            Range = new Range(5),
             AreaOfEffect = 0,
             Tier = 1,
             Resistable = true,
@@ -222,9 +225,9 @@ static class SpellList
             Name = "Lightning Bolt",
             Id = "lightning-bolt",
             SpellType = SpellTypes.LightningBolt,
-            Description = "Deals electric damage to a single target, long range",
+            Description = "Deals electric damage to a single target.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(40),
+            Range = new Range(5),
             AreaOfEffect = 0,
             Tier = 1,
             Resistable = true,
@@ -245,7 +248,7 @@ static class SpellList
             SpellType = SpellTypes.ArcBolt,
             Description = "Deals high electric damage to a single target",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(7),
+            Range = new Range(5),
             AreaOfEffect = 0,
             Tier = 2,
             Resistable = true,
@@ -319,7 +322,7 @@ static class SpellList
             SpellType = SpellTypes.Shield,
             Description = "Causes target to take reduced damage",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Ally },
-            Range = new Range(6),
+            Range = new Range(5),
             Duration = (a, t) => 2 + a.Unit.GetStat(Stat.Mind) / 10,
             Effect = (a, t) => .25f,
             Type = StatusEffectType.Shielded,
@@ -382,7 +385,7 @@ static class SpellList
             SpellType = SpellTypes.Valor,
             Description = "Target does more damage",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Ally },
-            Range = new Range(6),
+            Range = new Range(5),
             Duration = (a, t) => 2 + a.Unit.GetStat(Stat.Mind) / 10,
             Effect = (a, t) => .25f,
             Type = StatusEffectType.Valor,
@@ -403,7 +406,7 @@ static class SpellList
             SpellType = SpellTypes.Predation,
             Description = "Target is better at vore",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Ally },
-            Range = new Range(6),
+            Range = new Range(5),
             Duration = (a, t) => 2 + a.Unit.GetStat(Stat.Mind) / 10,
             Effect = (a, t) => a.Unit.GetStat(Stat.Mind) / 4,
             Type = StatusEffectType.Predation,
@@ -424,7 +427,7 @@ static class SpellList
             SpellType = SpellTypes.IceBlast,
             Description = "Deals damage in an area and lays down ice.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             AreaOfEffect = 1,
             Tier = 2,
             Resistable = true,
@@ -452,7 +455,7 @@ static class SpellList
             SpellType = SpellTypes.Pyre,
             Description = "Deals damage in an area, sets the ground on fire for a few turns",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             AreaOfEffect = 1,
             Tier = 2,
             Resistable = true,
@@ -478,7 +481,7 @@ static class SpellList
             Name = "Cinder Field", Id = "cinder-field", SpellType = SpellTypes.CinderField,
             Description = "Damages all units in the area and leaves burning ground for three side turns.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6), AreaOfEffect = 1, Tier = 2, Resistable = true,
+            Range = new Range(5), AreaOfEffect = 1, Tier = 2, Resistable = true,
             DamageType = DamageTypes.Generic,
             Damage = (a, t) => 2 + a.Unit.GetStat(Stat.Intelligence) / 15,
             OnExecute = (a, t) =>
@@ -503,7 +506,7 @@ static class SpellList
             SpellType = SpellTypes.CrossShock,
             Description = "Deals damage in an X pattern.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             AOEType = AreaOfEffectType.FixedPattern,
             Tier = 2,
             Pattern = new int[3, 3] { { 1, 0, 1 }, { 0, 1, 0 }, { 1, 0, 1 } },
@@ -578,7 +581,7 @@ static class SpellList
             SpellType = SpellTypes.DiamondStorm,
             Description = "Deals damage in a cross pattern with razor sharp leaves",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             AOEType = AreaOfEffectType.FixedPattern,
             Tier = 3,
             Pattern = new int[3, 3] { { 0, 1, 0 }, { 1, 1, 1 }, { 0, 1, 0 } },
@@ -628,7 +631,7 @@ static class SpellList
             SpellType = SpellTypes.Poison,
             Description = "Deals damage over time, can not kill targets",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(8),
+            Range = new Range(5),
             Duration = (a, t) => 3 + a.Unit.GetStat(Stat.Mind) / 15,
             Effect = (a, t) => 3 + a.Unit.GetStat(Stat.Mind) / 9,
             Type = StatusEffectType.Poisoned,
@@ -650,7 +653,7 @@ static class SpellList
             SpellType = SpellTypes.Trance,
             Description = "Puts target to sleep; duration increases with Intelligence",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(6),
+            Range = new Range(5),
             Duration = (a, t) => 1 + a.Unit.GetStat(Stat.Mind) / 20,
             Effect = (a, t) => 1,
             Type = StatusEffectType.Sleeping,
@@ -763,7 +766,7 @@ static class SpellList
             SpellType = SpellTypes.Bolas,
             Description = "Ensnares the target, lowering their movement to 1 for a few turns",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(7),
+            Range = new Range(5),
             Duration = (a, t) => 2,
             Effect = (a, t) => 1,
             Type = StatusEffectType.Snared,
@@ -800,7 +803,7 @@ static class SpellList
             SpellType = SpellTypes.ForcePulse,
             Description = "Deals damage in an area and knocks back enemies. ALL enemies are knocked back even if the attack misses.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             AreaOfEffect = 1,
             Tier = 1,
             Resistable = true,
@@ -862,7 +865,7 @@ static class SpellList
             SpellType = SpellTypes.PreysCurse,
             Description = "Makes target into a semi-willing prey, increasing vore chance on them (and changing some flavor text)",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(6),
+            Range = new Range(5),
             Duration = (a, t) => 2 + a.Unit.GetStat(Stat.Mind) / 10,
             Effect = (a, t) => 0,
             Type = StatusEffectType.WillingPrey,
@@ -897,7 +900,7 @@ static class SpellList
             SpellType = SpellTypes.Charm,
             Description = "Retired in the mercenary-company conversion.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(6),
+            Range = new Range(5),
             Duration = (a, t) => 2 + a.Unit.GetStat(Stat.Mind) / 10,
             Effect = (a, t) => a.Unit.GetApparentSide(t.Unit),         // the unit will act to the best of its knowledge
             Type = StatusEffectType.Charmed,
@@ -911,7 +914,7 @@ static class SpellList
             Name = "Summon",
             Id = "summon",
             SpellType = SpellTypes.Summon,
-            Description = "Summons an enabled animal using half the caster’s accumulated experience. Requires an approved animal species.",
+            Description = "Summons an enabled animal using half the caster’s accumulated experience. Requires an approved animal species. Each side may summon twice per battle.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Tile },
             Range = new Range(4),
             Tier = 3,
@@ -933,6 +936,7 @@ static class SpellList
 
                     StrategicUtilities.SpendLevelUps(unit);
                     State.GameManager.TacticalMode.AddUnitToBattle(unit, loc);
+                    State.GameManager.TacticalMode.RecordSummon(a);
                     State.GameManager.TacticalMode.Log.RegisterMiscellaneous($"<b>{a.Unit.Name}</b> has summoned the {InfoPanel.RaceSingular(unit)} <b>{unit.Name}</b>.");
                 }
             },
@@ -958,7 +962,7 @@ static class SpellList
                 {
                     bool checkResourceful = false;
                     Unit unit = new Unit(a.Unit.Side, a.Unit.Race, SummonExperience(a.Unit), true, UnitType.Summon);
-                    unit.Name = a.Unit.Name;
+                    unit.CopyNameFrom(a.Unit);
                     foreach (Traits trait in a.Unit.GetTraits)
                     {
                         unit.AddTrait(trait);
@@ -976,6 +980,7 @@ static class SpellList
                     }
                     StrategicUtilities.SpendLevelUps(unit);
                     State.GameManager.TacticalMode.AddUnitToBattle(unit, loc);
+                    State.GameManager.TacticalMode.RecordSummon(a);
                     State.GameManager.TacticalMode.Log.RegisterMiscellaneous($"<b>{a.Unit.Name}</b> has summoned a Doppelganger!");
                     State.GameManager.SoundManager.PlaySpellCast(Summon, a);
                 }
@@ -1012,6 +1017,7 @@ static class SpellList
                     }
                     StrategicUtilities.SpendLevelUps(unit);
                     State.GameManager.TacticalMode.AddUnitToBattle(unit, loc);
+                    State.GameManager.TacticalMode.RecordSummon(a);
                     State.GameManager.TacticalMode.Log.RegisterMiscellaneous($"<b>{a.Unit.Name}</b> has summoned a spawn.");
                     State.GameManager.SoundManager.PlaySpellCast(Summon, a);
                 }
@@ -1062,7 +1068,7 @@ static class SpellList
             SpellType = SpellTypes.Diminishment,
             Description = "Reduces target in size greatly, cutting all its statistics (including size) by 75%.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(6),
+            Range = new Range(5),
             Duration = (a, t) => 1 + a.Unit.GetStat(Stat.Mind) / 20,
             Effect = (a, t) => .75f,
             Type = StatusEffectType.Diminished,
@@ -1110,7 +1116,7 @@ static class SpellList
             SpellType = SpellTypes.ViperDamage,
             Description = "(Designed as part of the Viper spit spell)",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             AreaOfEffect = 1,
             Tier = 0,
             Resistable = true,
@@ -1134,7 +1140,7 @@ static class SpellList
             SpellType = SpellTypes.ViperPoison,
             Description = "Deals damage and applies a strong short lived poison in a 3x3 area",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             Duration = (a, t) => 4,
             Effect = (a, t) => 2 + a.Unit.GetStat(Stat.Mind) / 10,
             AreaOfEffect = 1,
@@ -1167,7 +1173,7 @@ static class SpellList
             SpellType = SpellTypes.AlraunePuff,
             Description = "Applies a variety of status effects in a 3x3 area",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(8),
+            Range = new Range(5),
             Duration = (a, t) => 3,
             Effect = (a, t) => .15f,
             AreaOfEffect = 1,
@@ -1220,7 +1226,7 @@ static class SpellList
             SpellType = SpellTypes.GlueBomb,
             Description = "Glues a 3x3 area, greatly slowing them down for a significant number of turns.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(8),
+            Range = new Range(5),
             Duration = (a, t) => 8,
             Effect = (a, t) => 1,
             AreaOfEffect = 1,
@@ -1397,7 +1403,7 @@ static class SpellList
             SpellType = SpellTypes.ViralInfection,
             Description = "Applies virus to enemy, dealing damage over time.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Ally, AbilityTargets.Enemy, AbilityTargets.Self},
-            Range = new Range(8),
+            Range = new Range(5),
             Duration = (a, t) => 4 + a.Unit.GetStat(Stat.Mind) / 5,
             Effect = (a, t) => 1 + a.Unit.GetStat(Stat.Mind) / 10,
             Type = StatusEffectType.Virus,
@@ -1497,7 +1503,7 @@ static class SpellList
             SpellType = SpellTypes.ManaFlux,
             Description = "Deals damage which is increased by missing mana.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(6),
+            Range = new Range(5),
             Tier = 1,
             AreaOfEffect = 0,
             Damage = (a, t) => (a.Unit.GetStat(Stat.Mind) / 5) + ((a.Unit.MaxMana - a.Unit.Mana)/10),
@@ -1516,7 +1522,7 @@ static class SpellList
             SpellType = SpellTypes.UnstableMana,
             Description = "Deals damage increased by unit's current mana, then uses it all. The target explodes, dealing half of their current mana as damage around them.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(6),
+            Range = new Range(5),
             Tier = 0,
             AreaOfEffect = 0,
             Damage = (a, t) => (a.Unit.Mana / 4) + a.Unit.GetStat(Stat.Mind) / 5,
@@ -1543,7 +1549,7 @@ static class SpellList
             SpellType = SpellTypes.ManaExpolsion,
             Description = "(Second half of Unstable Mana Spell)",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy },
-            Range = new Range(6),
+            Range = new Range(5),
             Tier = 0,
             AreaOfEffect = 1,
             Damage = (a, t) => t.Unit.Mana / 2,
@@ -1562,7 +1568,7 @@ static class SpellList
             SpellType = SpellTypes.Conduit,
             Description = "Deals damage around a target, but not to it. Scales with both Unit's mind and Target's",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Ally},
-            Range = new Range(6),
+            Range = new Range(5),
             Tier = 1,
             AOEType = AreaOfEffectType.FixedPattern,
             Pattern = new int[3,3] { { 1, 1, 1 }, { 1, 0, 1 }, { 1, 1, 1 } },
@@ -1583,7 +1589,7 @@ static class SpellList
             SpellType = SpellTypes.Flamberge,
             Description = "Deals damage to a target and targets behind, sets ground on fire for a few turns",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             AOEType = AreaOfEffectType.RotatablePattern,
             Tier = 4,
             Pattern = new int[5, 5] { { 1, 1, 1, 1, 1 }, { 0, 1, 1, 1, 0 }, { 0, 0, 1, 0, 0 }, { 0, 0, 0, 0, 0 }, { 0, 0, 0, 0, 0 } },
@@ -1612,7 +1618,7 @@ static class SpellList
             SpellType = SpellTypes.ForkLightning,
             Description = "Deals damage to a target and targets behind, sets ground on fire for a few turns",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy},
-            Range = new Range(6),
+            Range = new Range(5),
             AOEType = AreaOfEffectType.Full,
             AreaOfEffect = 2,
             Tier = 4,
@@ -1634,7 +1640,7 @@ static class SpellList
             SpellType = SpellTypes.DivineNova,
             Description = "The user expends all mana to deal damage based on the mana spent to a large area",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
-            Range = new Range(6),
+            Range = new Range(5),
             Tier = 0,
             AOEType = AreaOfEffectType.FixedPattern,
             Pattern = new int[5, 5] { { 0, 1, 1, 1, 0 }, { 1, 1, 1, 1, 1 }, { 1, 1, 1, 1, 1 }, { 1, 1, 1, 1, 1 }, { 0, 1, 1, 1, 0 }},
@@ -1706,12 +1712,15 @@ public class Spell
         SpellType == SpellTypes.Icicle || SpellType == SpellTypes.Pyre || SpellType == SpellTypes.FireBomb;
     
 
+    internal bool IsSummoning => SpellType == SpellTypes.Summon || SpellType == SpellTypes.SummonDoppelganger || SpellType == SpellTypes.SummonSpawn;
+    internal bool AvailableFor(Actor_Unit actor) => !IsSummoning || State.GameManager.TacticalMode.CanSummon(actor);
+
     internal bool IsConsumption { get { return SpellType == SpellTypes.Maw || SpellType == SpellTypes.GateMaw || SpellType == SpellTypes.ForceFeed; } }
     internal bool AllowsDownedTarget { get { return IsConsumption || SpellType == SpellTypes.SummonDoppelganger; } }
 
     internal bool TryCast(Actor_Unit actor, Vec2i location)
     {
-        if (actor.Surrendered) return false;
+        if (actor.Surrendered || !AvailableFor(actor)) return false;
         if (IsRetired)
             return false;
         if ((actor.Unit.Mana >= ManaCost || IsFree) && actor.Movement > 0)
@@ -1729,7 +1738,7 @@ public class Spell
     }
     internal bool TryCast(Actor_Unit actor, Actor_Unit target)
     {
-        if (actor.Surrendered || (target.Surrendered && !AllowsDownedTarget && (this is DamageSpell || AcceptibleTargets.Contains(AbilityTargets.Enemy)))) return false;
+        if (!AvailableFor(actor) || actor.Surrendered || (target.Surrendered && !AllowsDownedTarget && (this is DamageSpell || AcceptibleTargets.Contains(AbilityTargets.Enemy)))) return false;
         if (IsRetired)
             return false;
         if ((actor.Unit.Mana >= ManaCost || IsFree) && actor.Movement > 0)
@@ -1746,7 +1755,7 @@ public class Spell
         return false;
     }
 
-    internal int ManaCost => 2 * (int)Math.Pow(2, Tier);
+    internal int ManaCost => IsSummoning ? 32 : 2 * (int)Math.Pow(2, Tier);
 
 
 }

@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-20: Use compact deployments and validate connected, unoccupied fallback tiles.
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
 // See CHANGES.md and License.txt for GPL-3.0 terms.
 using System;
@@ -746,7 +747,7 @@ class TacticalMapGenerator
 
         if (TacticalTileInfo.CanWalkInto(tiles[q.x, q.y], null) == false || blockedTile[q.x, q.y])
         {
-            FindNearbyTile(tiles);
+            q = FindNearbyTile(tiles);
         }
 
         List<Vec2> visited = new List<Vec2>();
@@ -809,13 +810,15 @@ class TacticalMapGenerator
             {
                 for (int y = -3; y < 4; y++)
                 {
-                    if (TacticalTileInfo.CanWalkInto(thisTiles[q.x + x, q.y + y], null) && blockedTile[q.x, q.y] == false)
+                    int px = q.x + x, py = q.y + y;
+                    if (px >= 0 && py >= 0 && px < w && py < h &&
+                        TacticalTileInfo.CanWalkInto(thisTiles[px, py], null) && !blockedTile[px, py])
                     {
-                        return new Vec2(q.x + x, q.y + y);
+                        return new Vec2(px, py);
                     }
                 }
             }
-            return new Vec2(0, 0);
+            return q;
         }
 
     }
@@ -827,9 +830,12 @@ class TacticalMapGenerator
         for (int attempt = 0; attempt < 1000; attempt++)
         {
             int x;
-            if (attempt < 40)
-                x = Config.TacticalSizeX / 4 + State.Rand.Next(Config.TacticalSizeX / 2);
-            if (attempt < 200)
+            if (attempt < 100)
+            {
+                int width = Math.Max(1, Config.TacticalSizeX / 3);
+                x = (Config.TacticalSizeX - width) / 2 + State.Rand.Next(width);
+            }
+            else if (attempt < 200)
                 x = Config.TacticalSizeX / 8 + State.Rand.Next(Config.TacticalSizeX * 3 / 4);
             else
                 x = State.Rand.Next(Config.TacticalSizeX);
@@ -865,10 +871,10 @@ class TacticalMapGenerator
                         position = new Vec2i(x, State.Rand.Next(Config.TacticalSizeY / 2));
                     break;
                 case SpawnLocation.upperMiddle:
-                    position = new Vec2i(Config.TacticalSizeX / 8 + State.Rand.Next(Config.TacticalSizeX * 3 / 4), State.Rand.Next(Config.TacticalSizeY / 8) + Config.TacticalSizeY * 1 / 2);
+                    position = new Vec2i(x, State.Rand.Next(Math.Max(1, Config.TacticalSizeY / 8)) + Config.TacticalSizeY * 1 / 2);
                     break;
                 case SpawnLocation.lowerMiddle:
-                    position = new Vec2i(Config.TacticalSizeX / 8 + State.Rand.Next(Config.TacticalSizeX * 3 / 4), State.Rand.Next(Config.TacticalSizeY / 8) + Config.TacticalSizeY * 3 / 8);
+                    position = new Vec2i(x, State.Rand.Next(Math.Max(1, Config.TacticalSizeY / 8)) + Config.TacticalSizeY * 3 / 8);
                     break;
                 default:
                     position = new Vec2i(Config.TacticalSizeX / 8 + State.Rand.Next(Config.TacticalSizeX * 3 / 4), State.Rand.Next(Config.TacticalSizeY / 4) + Config.TacticalSizeY * 3 / 8);
@@ -885,23 +891,26 @@ class TacticalMapGenerator
                 bool success = true;
                 for (int i = 0; i < units.Count; i++)
                 {
-                    if (units[i].Targetable == true)
+                    if (units[i].Position.x == position.x && units[i].Position.y == position.y)
                     {
-                        if (units[i].Position.x == position.x && units[i].Position.y == position.y)
-                        {
-                            success = false;
-                            break;
-                        }
+                        success = false;
+                        break;
                     }
                 }
                 if (success)
                 {
-                    break;
+                    return position;
                 }
             }
 
         }
-        return position;
+        // Exhaustive fallback prevents spawning on a blocked or occupied tile.
+        for (int y = 0; y < tiles.GetLength(1); y++)
+            for (int x = 0; x < tiles.GetLength(0); x++)
+                if (!blockedTiles[x, y] && connectedGoodTiles[x, y] && TacticalTileInfo.CanWalkInto(tiles[x, y], null) &&
+                    !units.Exists(u => u.Position.x == x && u.Position.y == y))
+                    return new Vec2i(x, y);
+        throw new InvalidOperationException("The battlefield has no connected, unoccupied deployment tile.");
 
     }
 

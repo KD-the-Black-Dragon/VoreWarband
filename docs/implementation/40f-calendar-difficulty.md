@@ -8,10 +8,11 @@ New campaigns enroll at day zero and receive 21 protected campaign days. After t
 
 ```text
 d = max(0, enrolled campaign age in days - 21)
-pressure = 0.05 × d + 0.00015 × d²
+late = max(0, enrolled campaign age in days - 100)
+pressure = 0.05 × d + 0.00015 × d² + 0.0015 × late²
 ```
 
-For newly refreshed contract offers, the pressure is stochastically rounded and added above the existing reputation-based rating ceiling (which still ranges from 1 to 20). Existing rating power budgets and rewards are unchanged. The player's current company power also sets a provisional easy-work floor: active members count at full weight, reserve members at 35%, and current condition/injuries and active formation are considered. The minimum offer rating targets at least 40% of this reference power, while retaining the reputation-eligible range. An offer refresh aims for one minimum, one maximum and two intermediate offers. If the approved species cannot fill a requested power band, generation retries nearby lower ratings without crossing the calculated floor or adding an unapproved species.
+For newly refreshed contract offers, the pressure is stochastically rounded and added above the existing reputation-based rating ceiling (which still ranges from 1 to 20). Existing rating power budgets and rewards are unchanged. The player's current company power also sets a provisional easy-work floor: active members count at full weight, reserve members at 35%, and current condition/injuries and active formation are considered. The company-based minimum targets at least 40% of this reference power. New offers add half of calendar pressure, rounded down, to that minimum, capped at the pressure-adjusted maximum. An offer refresh aims for one minimum, one maximum and two intermediate offers. If the approved species cannot fill a requested power band, generation retries nearby lower ratings without crossing the calculated floor or adding an unapproved species.
 
 New Spitter Slug road encounters receive a separate calendar multiplier after the existing company-strength and health factors:
 
@@ -36,7 +37,7 @@ Campaigns saved under rules version 4 enroll at their current elapsed day when m
 
 Stochastic rounding means the exact rating bonus varies by generated offer. Day 100 is a pacing target, not a guaranteed loss or survival day. The contract ramp eventually becomes very large; the separate road-event multiplier deliberately has a fourfold ceiling and will not itself continue to accelerate indefinitely.
 
-## Exploratory late-curve comparison — 2026-11-09
+## Exploratory late-curve comparison — 2026-11-09 (historical; before the 2026-11-23 change)
 
 The editor-only audit compared the production curve with two provisional variants that preserved the production curve through enrolled Day 100, then scaled only additional pressure by 1.5× or 2×. It ran four paired seeds (40701–40704) with the native balanced company policy and a 180-day horizon. All 12 histories completed without driver errors and all 96 economy/calendar/opening assertions passed.
 
@@ -47,7 +48,7 @@ The editor-only audit compared the production curve with two provisional variant
 | 40703 | 30 | 21 | 2 | Company wipeout |
 | 40704 | 37 | 23 | 2 | Company wipeout |
 
-Every seed produced the same end day, battle count, losses, completed contracts and remaining gold under `current`, `late-1.5x` and `late-2x`. Each run ended before Day 100, so none reached the point where the candidate curves diverged. These results cannot support increasing the late ramp; the production curve remains unchanged. The outcomes also show early company wipeout under this synthetic AI policy, but are not a prediction of skilled human play. Full synthetic data: `Logs/balance34f-8207824ca9ad4235b93378de3ab91643/economy-campaigns.json`; Unity log: `Logs/balance40f-calendar-curves.log`.
+Every seed produced the same end day, battle count, losses, completed contracts and remaining gold under `current`, `late-1.5x` and `late-2x`. Each run ended before Day 100, so none reached the point where the candidate curves diverged. These results did not support a late-ramp change at the time; the production curve was later changed provisionally on 2026-11-23 at the user’s direction. The outcomes also show early company wipeout under this synthetic AI policy, but are not a prediction of skilled human play. Full synthetic data: `Logs/balance34f-8207824ca9ad4235b93378de3ab91643/economy-campaigns.json`; Unity log: `Logs/balance40f-calendar-curves.log`.
 
 ## Verification
 

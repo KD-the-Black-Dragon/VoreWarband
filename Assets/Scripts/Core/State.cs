@@ -1,4 +1,6 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-13: Record bundle registration separately from deferred sprite loading.
+// 2026-11-13: Record opt-in timings for startup initialization stages.
 // 2026-11-06: Load packaged balance by default and save developer edits as explicit immutable drafts (spec 40A).
 // 2026-10-30: Enforce code-owned settings and retained global preferences (spec 02C).
 // 2026-10-30: Remove legacy event initialization and startup/reset event-file seeding (spec 04A).
@@ -80,6 +82,7 @@ public static class State
 
     static State()
     {
+        StartupProfile.Mark("State initialization begins");
         if (Application.platform == RuntimePlatform.OSXPlayer)
         {
             SaveDirectory = Application.persistentDataPath + $"Saves{Path.DirectorySeparatorChar}";
@@ -188,11 +191,14 @@ public static class State
 
         string bundlePath = Path.Combine($"{Application.streamingAssetsPath}{Path.DirectorySeparatorChar}AssetBundles", "abakhanskya");
 
+        StartupProfile.Mark("Startup data files ready");
         AssetBundleLoader.LoadAssetBundles();
+        StartupProfile.Mark("Sprite bundles opened and sheets registered");
 
         FlagLoader.FlagLoader flagLoader = new FlagLoader.FlagLoader();
         flagLoader.LoadFlags();
         NameGen = new NameGenerator();
+        StartupProfile.Mark("Name lists loaded");
         AssimilateList = new AssimilateList();
         CustomTraitList = new List<CustomTraitBoost>();
         ConditionalTraitList = new List<ConditionalTraitContainer>();
@@ -202,11 +208,13 @@ public static class State
 
         TieredTraitsList = ExternalTraitHandler.TaggedTraitParser(); 
         TieredTraitsList = ExternalTraitHandler.TaggedTraitUpdater();
+        StartupProfile.Mark("Trait metadata loaded and updated");
         TieredTraitsTagsList = new List<string>();
         ExternalTraitHandler.CustomTraitParser();
         ExternalTraitHandler.ConditionalTraitParser();
         ExternalTraitHandler.UnitTagParser();
         TagConditionChecker.CompileTraitTagAssociateDict();
+        StartupProfile.Mark("Custom traits and unit tags loaded");
         Encoding encoding = Encoding.GetEncoding("iso-8859-1");
         List<string> lines;
         RandomizeLists = new List<RandomizeList>();
@@ -287,6 +295,7 @@ public static class State
         }
 
         ExternalTraitHandler.AppendTaggedTrait(newTraits);
+        StartupProfile.Mark("State initialization complete");
 
 
     }
@@ -497,7 +506,7 @@ public static class State
     public static void ChangeRaceSlotUsed(int num)
     {
         RaceSlot = Math.Max(1, Math.Min(3, num));
-        PlayerPrefs.SetInt("RaceEditorSlot", RaceSlot);
+        if (!StartupProfile.Enabled) PlayerPrefs.SetInt("RaceEditorSlot", RaceSlot);
         RaceSaveDataName = StorageDirectory + (RaceSlot == 1 ? "EditedRaces.dat" : "EditedRaces" + RaceSlot + ".dat");
         if (!BalanceAuthoring.IsDraft) LoadEditedRaces();
     }

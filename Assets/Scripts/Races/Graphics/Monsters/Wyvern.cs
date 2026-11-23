@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-11: Treat explicitly supplied Wyvern names as proper names.
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
 // See CHANGES.md and License.txt for GPL-3.0 terms.
 using UnityEngine;
@@ -218,7 +219,7 @@ class Wyvern : BlankSlate
             unit.EyeColor = State.Rand.Next(0, ColorMap.WyvernColorCount);
         }
         string name = GetRaceSpecialName(unit);
-        if (name != null) unit.Name = name;
+        if (name != null) unit.SetName(name);
     }
 
     private string GetRaceSpecialName(Unit unit)

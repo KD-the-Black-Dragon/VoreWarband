@@ -1,4 +1,6 @@
 ﻿// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-12: Prevent the company leader from receiving temporary injuries.
+// 2026-11-12: Use compact current and old injury counts in campaign summaries.
 // 2026-11-07: Add new battle injuries to post-battle event evidence (spec 40D).
 // 2026-11-05: Set ordinary/field-rest/town-rest HP recovery to 10/20/30 percent (spec 36).
 // 2026-11-05: Separate faster general HP recovery from longer calendar-day injuries.
@@ -52,7 +54,7 @@ internal static class CompanyInjuries
 
     internal static void RecordDamage(Unit unit, int lastingDamage)
     {
-        if (!unit.BattleActive || unit.Digested || unit.Type == UnitType.Summon || lastingDamage <= 0) return;
+        if (!unit.BattleActive || unit.Digested || unit.PermanentInjuryImmune || unit.Type == UnitType.Summon || lastingDamage <= 0) return;
         double fraction = Math.Min(1, lastingDamage / (double)Math.Max(1, unit.MaxHealth));
         if (fraction < MinimumHitFraction) return;
         var part = RandomPart(unit);
@@ -84,6 +86,7 @@ internal static class CompanyInjuries
     }
     internal static void Add(Unit unit, CompanyBodyPart part, CompanyInjuryGrade grade)
     {
+        if (unit.PermanentInjuryImmune) return;
         var injury = new CompanyInjury { Part = part, Grade = grade,
             DaysRemaining = grade == CompanyInjuryGrade.Bruised ? MinorDays : grade == CompanyInjuryGrade.Battered ? ModerateDays : SeriousDays,
             RecoveryRoll = State.Rand.NextDouble() };
@@ -156,7 +159,7 @@ internal static class CompanyInjuries
     {
         int temporary = unit.Injuries.Count(Temporary), old = unit.Injuries.Count - temporary;
         return (DamageTier(unit) == 0 ? "" : DamageName(unit) + " | ") +
-            (unit.Injuries.Count == 0 ? "No body-part or old injuries" : temporary + " recovering, " + old + " old injuries") +
+            temporary + " injuries | " + old + " old" +
             (HealingCeiling(unit) < unit.MaxHealth ? " | Healing ceiling " + HealingCeiling(unit) + "/" + unit.MaxHealth : "");
     }
     internal static void AddOld(Unit unit, CompanyBodyPart part, CompanyComplication kind = CompanyComplication.BodyPart)

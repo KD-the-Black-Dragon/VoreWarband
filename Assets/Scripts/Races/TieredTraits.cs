@@ -1,4 +1,6 @@
 ﻿// Added by this fork for the VoreWar mercenary-company conversion.
+// 2026-11-12: Omit the repeated minimum-damage rule from tiered trait descriptions.
+// 2026-11-12: Use compact percentage notation in trait descriptions.
 // 2026-11-07: Display and categorize post-battle Grudge tiers (spec 40D).
 // 2026-11-04: Define exclusive baseline trait tiers, flat modifiers and Help categories (spec 32).
 // See CHANGES.md and License.txt for GPL-3.0 terms.
@@ -127,7 +129,7 @@ static class TieredTraits
         {
             case TierEffect.MaxHealth: return "Maximum HP is " + verb + " by " + flat + " per character level, to a minimum of 1.";
             case TierEffect.MaxMana: return "Maximum mana is " + verb + " by " + flat + " per character level, to a minimum of 0.";
-            case TierEffect.CriticalChance: return "Critical hit chance is " + verb + " by " + new[] { 5, 10, 15 }[tier] + " percentage points.";
+            case TierEffect.CriticalChance: return "Critical hit chance is " + verb + " by a flat " + new[] { 5, 10, 15 }[tier] + "%.";
         }
         string subject;
         switch (family.Effect)
@@ -144,7 +146,7 @@ static class TieredTraits
             case TierEffect.PhysicalDamageReceived: subject = "Incoming melee and ranged weapon damage"; break;
             default: subject = "Incoming spell damage"; break;
         }
-        return subject + " is " + verb + " by " + (IsAccuracy(family.Effect) ? (tier + 1) * 10 + " percentage points." : flat + ". Damaging hits always inflict at least 1 damage.");
+        return subject + " is " + verb + " by " + (IsAccuracy(family.Effect) ? "a flat " + (tier + 1) * 10 + "%." : flat + ".");
     }
 
     internal static string Category(Traits trait)

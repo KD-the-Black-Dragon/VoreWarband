@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-11: Treat customizer-entered unit names as proper names for narrative display.
 // 2026-11-01: Disconnect rejected graphics instances and their typed rendering hooks (spec 03B4).
 // 2026-11-03: Notify the company-only layout after native customization refreshes (spec 18).
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
@@ -145,7 +146,7 @@ public class UnitCustomizer
             var input = State.GameManager.CreateInputBox();
             input.SetData((s) =>
             {
-                unit.Name = s;
+                unit.SetName(s);
                 RefreshView();
             }, "Change", "Cancel", $"Modify name?", 100);
         });

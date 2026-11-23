@@ -1,4 +1,7 @@
 ﻿// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-12: Apply approved concise trait tooltip wording.
+// 2026-11-12: Use compact percentage notation in trait descriptions.
+// 2026-11-12: Explain accumulated-damage status on hover in unit inspection.
 // 2026-11-07: Add Spartan's stat bonus to its no-flee tooltip (40D review).
 // 2026-11-07: Align Juggernaut's fallback tooltip with its skipped-turn effect (40D review).
 // 2026-11-07: Clarify the downed-unit tooltip wording.
@@ -14,6 +17,7 @@
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
 // 2026-11-03: Implement four active stats and agreed combat rules (spec 29).
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-20: Describe NaturalCaster's combat specialty and mana regeneration.
 // 2026-11-09: Update NaturalCaster tooltip after retiring Icicle.
 // 2026-11-04: Resolve QuickLearner hover text without changing stored trait names (spec 31).
 // See CHANGES.md and License.txt for GPL-3.0 terms.
@@ -163,6 +167,13 @@ public class HoveringTooltip : MonoBehaviour
 
     string GetDescription(string[] words, Unit unit, Actor_Unit actor = null)
     {
+        if (unit != null && CompanyInjuries.DamageTier(unit) > 0)
+        {
+            string[] status = CompanyInjuries.DamageName(unit).Split(' ');
+            if ((words[2] == status[0] && words[3] == status[1]) ||
+                (words[1] == status[0] && words[2] == status[1]))
+                return CompanyInjuries.DamageDescription(unit);
+        }
         if (int.TryParse(words[2], out int temp))
         {
             return "";
@@ -556,7 +567,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.Flight:
                 return "Unit can pass through obstacles and other units in tactical mode.\nMust end turn on solid ground\nIf you try to take an action or end your turn in an invalid place, it will automatically undo your movement";
             case Traits.Pounce:
-                return "Unit spends a minimum of 2 AP to jump next to a target that is within 2-4 tiles (if there is space) and melee attack or vore it";
+                return "Spend at least 2 AP to jump next to a target 2–4 tiles away and attack or vore it.";
             case Traits.Biter:
                 return "A failed vore attack will result in an attack attempt with a weak melee weapon";
             case Traits.Pathfinder:
@@ -570,11 +581,11 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.Resourceful:
                 return "Unit has an additional item slot";
             case Traits.ForcefulBlow:
-                return "Unit will knock enemy units back in melee (straight back or one diagonal to the side).\nIf a unit is blocked in those directions, it will take extra damage";
+                return "Melee attacks knock enemies back. If they cannot be moved, they take extra damage.";
             case Traits.NimbleClimber:
                 return "Unit is a strong climber and can pass through trees unhindered";
             case Traits.Dazzle:
-                return "Intelligence reduces hostile weapon and resistible spell accuracy by 0.2 percentage points per INT, capped at 20 percentage points.";
+                return "Intelligence reduces hostile weapon and resistible spell accuracy by a flat 0.2% per INT, capped at 20%.";
             case Traits.Charge:
                 return "Unit has a signficant boost to movement speed for the first two turns of every battle";
             case Traits.Feral:
@@ -598,7 +609,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.Greedy:
                 return "The unit will avoid giving up prey at all costs -- will not auto regurgitate friendlies regardless of settings, and the regurgitate command is disabled";
             case Traits.RangedVore:
-                return "Unit can perform vore actions at a range of up to 4 tiles, but chance of success drops per tile.";
+                return "Can attempt vore from up to 4 tiles away. Success chance decreases with distance.";
             case Traits.HeavyPounce:
                 return "Pounce does extra melee damage based on the weight of prey, but defense is also lowered for one turn after pouncing based on the weight of prey (requires the pounce trait to be useable)";
             case Traits.Cruel:
@@ -608,11 +619,11 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.EnthrallingDepths:
                 return "Prey is afflicted with the Prey's Curse effect";
             case Traits.FearsomeAppetite:
-                return "Consuming a victim frightens nearby allies of the prey, temporarily reducing their stats";
+                return "Voring an enemy temporarily reduces the stats of their nearby allies.";
             case Traits.FriendlyStomach:
                 return "Can vore friendly units, friendly units that are vored take no digestion damage \nThey do not try to escape, but can be regurgitated or are freed at the end of battle\nHas 100% chance to eat allies, and only costs 2 AP, like consuming downed units.  May cause battles to not automatically end if used with TheGreatEscape";
             case Traits.TailStrike:
-                return "An attack that does less damage, but attacks the tile and the 2 tiles adjacent to it that are within reach";
+                return "A weaker attack that also hits up to two adjacent tiles within reach.";
             case Traits.HealingBelly:
                 return "An accessory trait to endosoma that makes friendly prey receive healing each turn.  (Does nothing without the endosoma trait)\n(Cheat Trait)";
             case Traits.Assimilate:
@@ -622,9 +633,9 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.KillerKnowledge:
                 return "Every four weapon / spell kills (but not vore kills), the unit will get a permanent +1 to all stats\n(Cheat Trait)";
             case Traits.PollenProjector:
-                return "Allows using the pollen cloud ability once per battle, which attempts to inflict a few status effects in a 3x3 area for a small mana cost.  This trait also makes the unit immune to most of the statuses from this ability.";
+                return "Once per battle, spend mana to inflict status effects in a 3×3 area. The user resists most of these effects.";
             case Traits.Webber:
-                return "Allows using the web ability once per battle, which attempts to inflict the webbed status for 3 turns, which lowers AP to 1, and reduces stats.";
+                return "Once per battle, attempt to web a target for 3 turns, reducing its AP to 1 and lowering its stats.";
             case Traits.Camaraderie:
                 return "Prevents the unit from defecting to rejoin its race if that option is enabled.";
             case Traits.RaceLoyal:
@@ -634,13 +645,13 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.InfiniteAssimilation:
                 return "Upon finishing absorption of an enemy unit, will take a random trait from them that the unit doesn't currently have. This version has no cap, so it can be a little bit of a text mess. Transferable via Endosoma.\n(Cheat Trait)";
             case Traits.GlueBomb:
-                return "Gives access to a single use ability that applies the glued status effect to a 3x3 group.  Glued units are very slow, and it takes a while to get it off.";
+                return "Once per battle, apply Glue to a 3×3 area. Glued units move slowly.";
             case Traits.TasteForBlood:
                 return "Digesting an enemy grants one random positive combat effect for 5 turns.";
             case Traits.PleasurableTouch:
                 return "This unit's belly rub actions are more effective on others (doubled effect).";
             case Traits.PoisonSpit:
-                return "Allows using the poison spit ability once per battle, which does damage in a 3x3 and attempts to apply a strong short term poison as well.  This trait also makes the unit immune to poison damage.";
+                return "Once per battle, damage and attempt to poison units in a 3×3 area. The unit is immune to poison damage.";
             case Traits.DigestionConversion:
                 return "When a unit finishes digesting someone, there's a 50% chance they will then convert to the predator's side, and be healed to half of their max life.  Can't convert leaders, summons, or units with saved copies.\n(Cheat Trait)";
             case Traits.DigestionRebirth:
@@ -648,7 +659,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.SenseWeakness:
                 return "Unit does more melee/ranged damage against targets with less health, and also increases for every negative status effect the target has.";
             case Traits.BladeDance:
-                return "Unit gains a stack of blade dance every time they successfully hit their opponent with melee, and lose a stack every time they are hit with melee.  Each stack gives +2 strength and +1 agility.";
+                return "Gain a stack on each melee hit and lose one when hit in melee. Each stack grants +2 STR and +1 AGI.";
             case Traits.EssenceAbsorption:
                 return "Every four vore digestions, the unit will get a permanent +1 to all stats\n(Cheat Trait)";
             case Traits.AntPheromones:
@@ -662,11 +673,11 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.VenomousBite:
                 return "A missed bite from the biter trait will also poison an enemy, and give them the shaken debuff.";
             case Traits.Petrifier:
-                return "Grants one use of Petrify per battle. Petrify prevents actions and dodging for 4 turns, reduces incoming damage and makes the target harder to swallow.";
+                return "Once per battle, petrify a target for 4 turns. It cannot act or dodge, takes less damage, and is harder to swallow.";
             case Traits.VenomShock:
                 return "Gives this unit significantly increased melee damage and vore odds against targets who are poisoned.";
             case Traits.Tenacious:
-                return "Unit gains a stack of tenacity every time they are hit or miss an attack, and lose five stacks every time they hit or vore an enemy.  Each stack gives +10% str/agi/vor.";
+                return "Gain a stack when hit or when an attack misses. Lose five stacks when hitting or voring an enemy. Each stack grants +10% STR, AGI, and VOR.";
             case Traits.PredConverter:
                 return "This unit will always convert unbirthed prey to their side upon full digestion regardless of KuroTenko settings, putting this together with PredRebirther or PredGusher on same unit is not recommended";
             case Traits.PredRebirther:
@@ -682,7 +693,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.PermanentGrowth:
                 return "An accessory trait to Growth that makes growth gained permanent.  (Does nothing without the Growth trait)\n(Cheat Trait)";
             case Traits.Berserk:
-                return "If the unit is reduced below half health by an attack, will go berserk, greatly increasing its strength and voracity for 3 turns.\nCan only occur once per battle.";
+                return "Once per battle, when HP reaches 50%, gain STR and VOR for 3 turns.";
             case Traits.SynchronizedEvolution:
                 return "Any trait this unit assimilates is received by all members of their race. (requires Assimilate or InfiniteAssimilation)\n(Cheat Trait)";
             case Traits.Charmer:
@@ -768,7 +779,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.MetamorphicConversion:
                 return "Unit changes Race and side upon digestion";
             case Traits.Perseverance:
-                return "After three turns without taking damage, gains temporary combat HP, increasing with further undamaged turns. Temporary HP disappears after battle.";
+                return "After three turns without taking damage, gain temporary HP each turn.";
             case Traits.ManaAttuned:
                 return "Unit thrives on mana, uses 10% of their max mana every turn. Unit falls asleep for 2 turns if they don't have enough mana, but regenerate 50% max mana every turn they are asleep.";
             case Traits.NightEye:
@@ -780,17 +791,17 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.SpellBlade:
                 return "Weapon damage also scales with Intelligence, half as effectively as the weapon's main stat.";
             case Traits.ArcaneMagistrate:
-                return "Gain 1 Focus on a damaging spell hit, or 5 when it newly downs the target. Focus increases Intelligence.";
+                return "Damaging spells grant 1 Focus, or 5 when they down a target. Focus increases INT.";
             case Traits.SwiftStrike:
                 return "Unit deals up 1% more weapon damage per agility it has over it's target, up to 25%, tripled when using light weapons.";
             case Traits.Timid:
                 return "Unit is shaken if the turn ends and there are more enemies than allies are nearby. (This unit counts as it's own ally)";
             case Traits.Cowardly:
-                return "Unit has a chance based on missing health to become downed for the rest of the battle.";
+                return "May become downed after taking any damage. The chance increases as HP falls.";
             case Traits.TurnCoat:
                 return "Unit has a chance based on it's missing health to change sides.";
             case Traits.MagicSynthesis:
-                return "When Unit is hit by a damaging magic spell, it gains a single cast of that spell and restores 75% of it's cost.";
+                return "When hit by a damaging spell, gain one use of that spell and restore 75% of its mana cost.";
             case Traits.ManaBarrier:
                 return "Up to 50% of damage taken by unit instead spends mana, this trait loses 1% effectivity for every 1% missing mana percentage.";
             case Traits.Unflinching:
@@ -814,7 +825,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.Fervor:
                 return "Melee damage is reduced to 25%, but Melee damage is multiplied by the number of adjacent enemy units.";
             case Traits.Farsighted:
-                return "Accuracy is reduced against targets within 5 tiles. Closer targets are even harder to hit";
+                return "Reduced accuracy against targets within 5 tiles; closer targets are harder to hit.";
             case Traits.EasilySatisfied:
                 return "Unit has 50% reduced vore chance when it has prey.";
             case Traits.AwfulAim:
@@ -830,7 +841,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.ExtraNutritious:
                 return "When digested, unit will permanently increase one of predator's stats by one for each of this unit's levels.";
             case Traits.FoodComaProne:
-                return "While full, at the start of turn, unit has a chance based on current fullness to fall asleep.";
+                return "May fall asleep at the start of a turn while full. The chance increases with fullness.";
             case Traits.SleepItOff:
                 return "While asleep, unit's digestion damage and absorption rate is doubled. Unit has a chance based on fullness to extend it's own sleep status by a turn.";
             case Traits.HaplessPrey:
@@ -864,11 +875,11 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.CompetetivePredator:
                 return "When an another nearby unit is eaten, this unit has a 10% chance to eat a random adjacent unit.";
             case Traits.PassThrough:
-                return "Unit can move past (but not stop on) allied units. Not recommended to use with Blitz or SpectralStep.";
+                return "Can move through allied units, but cannot end movement on them.";
             case Traits.Blitz:
-                return "Unit can move past (but not stop on) enemy units. Not recommended to use with PassThrough or SpectralStep.";
+                return "Can move through enemy units, but cannot end movement on them.";
             case Traits.SpectralStep:
-                return "Unit can move past (but not stop on) any units. Not recommended to use with Blitz or PassThrough.";
+                return "Can move through units, but cannot end movement on them.";
             case Traits.VoreObsession:
                 return "Prevents the AI from using weapons. AI will still buy weapons.";
             case Traits.InfectiousReproduction:
@@ -904,13 +915,13 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.Crystaline:
                 return "Unit takes 25% reduced damage from all sources, but each time it is hit it has a 1/4 chance to gain the 'Fractured' status effect, canceling out this trait and greatly increasing damage from all sources. 'Fractured' lasts until the battle is over.";
             case Traits.DyingStrike:
-                return "When digested, always retaliates against the predator with the damage of three successful normal melee attacks.";
+                return "When digested, deal the predator damage equal to three normal melee attacks.";
             case Traits.DimensionalAntilock:
                 return "This unit is not completely fixed to the space around it. \n(Allows using the Dimension Shift ability once per battle, which attempts to teleport the User to a random open tile within 20 tiles.)";
             case Traits.Hoarder:
                 return "Race increase the income of a village by 0.1% per population.";
             case Traits.NaturalCaster:
-                return "Unit gains Fireball, Lightning Bolt, Power Bolt, or Poison as an innate spell.";
+                return "Specializes in magic, has more mana and regenerates at least 3 mana per turn. Gains an innate spell.";
             case Traits.Multifaceted:
                 return "Units highest stat becomes its favored stat and gains the following effect based on their highest stat:\n" +
                     "STR: Bonus damage on a 4 turn cooldown.\n" +

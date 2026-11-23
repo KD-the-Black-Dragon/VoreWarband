@@ -1,0 +1,61 @@
+VORE WARBAND — RECRUIT BACKGROUND CATALOGS
+
+Edit these two UTF-8 JSON files:
+Assets/StreamingAssets/Narrative/BackgroundTemplates.json
+Assets/StreamingAssets/Narrative/BackgroundWordLists.json
+
+The game reads the files when it starts. Restart it after editing. New recruit
+candidates use the updated files; existing recruits keep the templates and
+word choices they received when generated. Their names and pronouns still
+update when customized. Existing older placeholder backgrounds stay as they are.
+
+TEMPLATES
+
+BackgroundTemplates.json contains five arrays, in this order:
+origin, formerWork, departure, mercenaryStart, motivation.
+The game picks one entry from each and joins them in that order. It adds NO
+spaces, punctuation or line breaks. Include all of those in the templates.
+For example, if the origin ends with a period, the next fragment must begin
+with a space if one is wanted. A JSON \n sequence creates a line break.
+Every combination of entries in adjoining arrays should read naturally.
+
+Each template can contain the following tokens:
+
+{name}                Current name, kept exactly as entered.
+{species}             Species name, such as Avian.
+{town}                A real town chosen from the current campaign's map.
+{subject}             Subject pronoun, such as he, she or they.
+{object}              Object pronoun, such as him, her or them.
+{possessive}          Possessive before a noun, such as his, her or their.
+{possessivePronoun}   Standalone possessive, such as his, hers or theirs.
+{reflexive}           Reflexive pronoun, such as himself, herself or themself.
+{is}                  is / are, according to the character's pronoun setting.
+{was}                 was / were.
+{has}                 has / have.
+{does}                does / do.
+
+Capitalize the token's first letter when its resulting word should be
+capitalized: {Subject}, {Was}, {Occupation}, and so on. Names are always
+shown exactly as the player entered them. Pronouns and verb agreement use
+the character's existing customizable pronouns and singular/plural setting.
+
+WORD LISTS
+
+BackgroundWordLists.json contains named arrays of possible substitutions.
+Use a list's name as a token in a template. For example, {occupation} picks
+an entry from the occupation array. If a token occurs more than once in a
+background, it uses the same selected entry each time. Its selected value is
+saved with that background.
+
+A word-list entry can itself include dynamic character tokens, such as
+{object} or {reflexive}. It should not contain another word-list token or
+{town}; word-list substitutions are not expanded recursively. Include
+articles in the entry when useful (for example, "a cook" / "an apprentice")
+so the surrounding template does not need to guess between a and an.
+
+The five section names and built-in token names above are reserved. Avoid
+using built-in names for your own word lists. JSON strings must escape double
+quotes as \" and use \n for a line break. Do not leave a trailing comma.
+If a template refers to an absent or empty list, it cannot be selected. If a
+required section has no usable entries, or the files cannot be read, the game
+keeps the existing placeholder background for that recruit and logs a warning.

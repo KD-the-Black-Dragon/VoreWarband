@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-23: Skip exhausted shared summons when choosing AI actions.
+// 2026-11-21: Evaluate target-specific spell damage in editor-only balance trials.
+// 2026-11-12: Prioritize available summons and avoid stacking magic buffs and debuffs.
 // 2026-11-06: Consider available spell alternatives and valid ally targets (spec 40C).
 // Modified for the VoreWar mercenary-company conversion.
 // 2026-11-05: Use the shared downed-prey capacity rule in prey selection and cleanup planning.
@@ -338,6 +341,7 @@ public abstract class TacticalAI : ITacticalAI
                     if (onlyForeignTroopsLeft)
                         HandleLeftoverForeigns(actor);
                     if (!retreating && TryLeaveHazard(actor)) return true;
+                    if (!retreating && TryPrioritySummon(actor)) return true;
                     if (!retreating && this is StandardTacticalAI && TryOpportunityCharge(actor)) return true;
                     GetNewOrder(actor);
                     return true; 
@@ -806,7 +810,7 @@ public abstract class TacticalAI : ITacticalAI
         int nearestEnemyDistance = liveTargets.Min(target => target.Position.GetNumberOfMovesDistance(actor.Position));
         int longestAttackRange = actor.BestRanged == null ? 0 : actor.BestRanged.Range;
         var availableSpells = (actor.Unit.UseableSpells ?? new List<Spell>())
-            .Where(spell => spell != null && spell.AcceptibleTargets != null && !spell.IsRetired && !spell.IsConsumption &&
+            .Where(spell => spell != null && spell.AcceptibleTargets != null && !spell.IsRetired && !spell.IsConsumption && spell.AvailableFor(actor) &&
                 (spell.IsFree || actor.Unit.Mana >= spell.ManaCost))
             .ToList();
         longestAttackRange = Math.Max(longestAttackRange, availableSpells.OfType<DamageSpell>()
@@ -1075,6 +1079,16 @@ public abstract class TacticalAI : ITacticalAI
              effect.Type == StatusEffectType.Sharpness || effect.Type == StatusEffectType.Gorging));
     }
 
+    bool HasActiveMagicDebuff(Unit unit)
+    {
+        if (unit == null || unit.StatusEffects == null || SpellList.SpellDict == null)
+            return false;
+        return unit.StatusEffects.Any(effect => effect.Applicator != null &&
+            SpellList.SpellDict.Values.OfType<StatusSpell>().Any(spell =>
+                !spell.IsRetired && spell.AcceptibleTargets != null &&
+                spell.AcceptibleTargets.Contains(AbilityTargets.Enemy) && spell.Type == effect.Type));
+    }
+
     CombatPlan ChooseCloseRangeSpellOrDamage(CombatPlan damage, CombatPlan buff, CombatPlan debuff)
     {
         // Fuzzy choice among useful actions: damage is common, while ally buffs
@@ -1100,6 +1114,22 @@ public abstract class TacticalAI : ITacticalAI
     {
         if (spell.Damage == null)
             return 0;
+#if UNITY_EDITOR
+        if (WarbandBalanceExperiment.Active)
+        {
+            var affectedUnits = spell.AreaOfEffect <= 0 ? new[] { target } : actors.Where(unit => unit != null && unit.Unit != null && unit.Targetable &&
+                !unit.Unit.IsDead && unit.Position.GetNumberOfMovesDistance(target.Position) <= spell.AreaOfEffect).ToArray();
+            double total = 0;
+            foreach (Actor_Unit affected in affectedUnits)
+            {
+                double raw = WarbandBalanceExperiment.SpellDamage(spell, actor, spell.Damage(actor, affected));
+                float chance = spell.Resistable ? affected.GetMagicChance(actor, spell) : 1f;
+                double damage = affected.PreviewSpellDamage(actor, raw, spell.DamageType);
+                total += TacticalUtilities.TreatAsHostile(actor, affected) ? damage * chance : -damage;
+            }
+            return (float)Math.Max(0, total);
+        }
+#endif
         if (spell.AreaOfEffect <= 0)
         {
             float chance = spell.Resistable ? target.GetMagicChance(actor, spell) : 1f;
@@ -1713,16 +1743,33 @@ public abstract class TacticalAI : ITacticalAI
             return new List<Vec2i>();
         if (spell == SpellList.SummonDoppelganger && !SpeciesPolicy.IsAllowed(actor.Unit.Race, SpeciesUse.Copy))
             return new List<Vec2i>();
-        var open = TacticalUtilities.TilesWithinRange(position, Math.Min(2, spell.Range.Max))
-            .Where(tile => TacticalUtilities.OpenTile(tile, null)).ToList();
+        var open = TacticalUtilities.TilesWithinRange(position, spell.Range.Max)
+            .Where(tile => tile.GetNumberOfMovesDistance(position) >= spell.Range.Min && TacticalUtilities.OpenTile(tile, null)).ToList();
         var safe = open.Where(tile => !TacticalPathfinder.IsBurning(tile.x, tile.y)).ToList();
-        return safe.Count > 0 ? safe : open;
+        var eligible = safe.Count > 0 ? safe : open;
+        var nearby = eligible.Where(tile => tile.GetNumberOfMovesDistance(position) <= 2).ToList();
+        return nearby.Count > 0 ? nearby : eligible;
+    }
+
+    bool TryPrioritySummon(Actor_Unit actor)
+    {
+        if (actor.Movement <= 0 || actor.Unit.UseableSpells == null || State.GameManager.TacticalMode.IsOnlyOneSideVisible())
+            return false;
+        foreach (var spell in actor.Unit.UseableSpells.Where(sp => sp != null && !sp.IsRetired && sp.OnExecuteTile != null &&
+            (sp == SpellList.Summon || sp == SpellList.SummonDoppelganger || sp == SpellList.SummonSpawn) && sp.AvailableFor(actor) &&
+            (sp.IsFree || sp.ManaCost <= actor.Unit.Mana)).OrderByDescending(sp => sp.Tier))
+        {
+            var locations = SummonTiles(actor, spell, actor.Position);
+            if (locations.Count > 0 && spell.TryCast(actor, locations[State.Rand.Next(locations.Count)]))
+                return true;
+        }
+        return false;
     }
 
     protected virtual int CheckSpells(Actor_Unit actor, Vec2i position, int ap)
     {
         if (actor.Unit.UseableSpells == null || ap <= 0 || State.GameManager.TacticalMode.IsOnlyOneSideVisible()) return -1;
-        foreach (var spell in actor.Unit.UseableSpells.Where(sp => !sp.IsRetired && sp.ManaCost <= actor.Unit.Mana))
+        foreach (var spell in actor.Unit.UseableSpells.Where(sp => !sp.IsRetired && sp.AvailableFor(actor) && sp.ManaCost <= actor.Unit.Mana))
         {
             if (spell.IsConsumption && !actor.Unit.Predator) continue;
             if (spell == SpellList.Summon || spell == SpellList.SummonDoppelganger || spell == SpellList.SummonSpawn)
@@ -1746,7 +1793,7 @@ public abstract class TacticalAI : ITacticalAI
     protected virtual void RunSpells(Actor_Unit actor)
     {
         if (actor.Unit.UseableSpells == null || State.GameManager.TacticalMode.IsOnlyOneSideVisible()) return;
-        var spells = actor.Unit.UseableSpells.Where(sp => sp != null && sp.AcceptibleTargets != null && !sp.IsRetired &&
+        var spells = actor.Unit.UseableSpells.Where(sp => sp != null && sp.AcceptibleTargets != null && !sp.IsRetired && sp.AvailableFor(actor) &&
             (sp.IsFree || sp.ManaCost <= actor.Unit.Mana)).ToList();
         if (spells.Count == 0) return;
         int start = State.Rand.Next(spells.Count);
@@ -1788,6 +1835,10 @@ public abstract class TacticalAI : ITacticalAI
         {
             if (spell is StatusSpell statusSpell && unit.Unit.GetStatusEffect(statusSpell.Type) != null)
                 continue; //Don't recast the same spell on the same unit
+            if (spell is StatusSpell && TacticalUtilities.TreatAsHostile(actor, unit) && HasActiveMagicDebuff(unit.Unit))
+                continue;
+            if (spell is StatusSpell && !TacticalUtilities.TreatAsHostile(actor, unit) && HasActiveMagicBuff(unit.Unit))
+                continue;
             if (TacticalUtilities.TreatAsHostile(actor, unit) && spell.AcceptibleTargets.Contains(AbilityTargets.Enemy))
             {
                 if (spell.AreaOfEffect > 0)

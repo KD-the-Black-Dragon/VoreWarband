@@ -1,6 +1,9 @@
 ﻿using OdinSerializer;
 using System.Collections.Generic;
 
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-11: Preserve unit name-kind metadata in saved customization records.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
 class CustomizerData
 {
     [OdinSerialize]
@@ -39,6 +42,8 @@ class CustomizerData
     internal int ClothingColor3;
     [OdinSerialize]
     public string Name { get; set; }
+    [OdinSerialize]
+    public UnitNameKind NameKind;
     [OdinSerialize]
     public UnitType Type;
     [OdinSerialize]
@@ -131,6 +136,7 @@ class CustomizerData
         ClothingExtraType5 = unit.ClothingExtraType5;
 
         Name = unit.Name;
+        NameKind = unit.NameKind;
         Type = unit.Type;
         ExtraColor1 = unit.ExtraColor1;
         ExtraColor2 = unit.ExtraColor2;
@@ -165,7 +171,7 @@ class CustomizerData
         //Race = unit.Race;
         //Type = unit.Type;
         if (includeName)
-            unit.Name = Name;
+            unit.SetName(Name, NameKind);
 
         unit.HairColor = HairColor;
         unit.HairStyle = HairStyle;

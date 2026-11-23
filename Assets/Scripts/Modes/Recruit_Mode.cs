@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-11: Treat player-entered unit renames as proper names for narrative display.
 // 2026-11-01: Complete approved ability retirement and close legacy reactivation paths (spec 05A3B17).
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
@@ -468,7 +469,7 @@ public class Recruit_Mode : SceneBase
                 Unit unit = army.Units[selectedIndex];
                 if (RenameUI.NewName.text.Length > 0)
                 {
-                    unit.Name = RenameUI.NewName.text;
+                    unit.SetName(RenameUI.NewName.text);
                 }
                 RenameUI.gameObject.SetActive(false);
                 BlockerUI.SetActive(false);

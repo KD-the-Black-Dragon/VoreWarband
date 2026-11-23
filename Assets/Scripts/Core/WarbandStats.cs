@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-20: Base critical chance on attacker and defender intelligence; define combat specialties.
 // 2026-11-06: Resolve species AP from official or explicitly selected draft balance (spec 40A).
 // 2026-11-04: Apply approved injury tiers, base-STR HP, healing ceilings and recovery rules (spec 33).
 // 2026-11-03: Four active stats, compatibility mapping, fixed species AP and combat tuning (spec 29).
@@ -56,9 +57,23 @@ internal static class WarbandStats
         for (int i = 0; i < stats.Length; i++) stats[i] = 0;
         stats[0] = strength; stats[3] = agility; stats[5] = intelligence; stats[2] = voracity;
     }
-    // Provisional, bounded critical chance: insight benefits any weapon build.
-    internal static float CriticalChance(Unit attacker)
-    { return Mathf.Clamp(.05f + attacker.GetStat(Stat.Intelligence) * .0025f, .05f, .35f); }
+    // Rolled only after a normal hit; equal intelligence gives 15% before trait modifiers.
+    internal static float CriticalChance(Unit attacker, Unit defender)
+    { return Mathf.Clamp(.15f + (attacker.GetStat(Stat.Intelligence) - defender.GetStat(Stat.Intelligence)) * .0025f, .05f, .35f); }
+    internal static bool IsMage(Unit unit)
+    { return unit != null && (unit.Type == UnitType.Leader || unit.HasTrait(Traits.NaturalCaster)); }
+    internal static bool IsAnimal(Unit unit)
+    { return SpeciesPolicy.IsCurated(unit.Race) && SpeciesPolicy.GetKind(unit.Race) == SpeciesKind.Animal; }
+    internal static float WeaponSpecialty(Unit unit, bool ranged)
+    {
+        if (unit.Type == UnitType.Leader || IsAnimal(unit)) return 1f;
+        return unit.HasTrait(ranged ? Traits.Featherweight : Traits.Warrior) ? 1f : .5f;
+    }
+    internal static float MagicSpecialty(Unit unit)
+    {
+        if (IsAnimal(unit)) return 1f;
+        return IsMage(unit) ? 1f : .5f;
+    }
     internal static string Description(Stat stat)
     {
         switch (Canonical(stat))

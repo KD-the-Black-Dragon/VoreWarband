@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-23: Disable summon commands after the side’s battle allowance is used.
 // 2026-11-02: Style dynamically generated tactical ability buttons with the shared blue palette (spec 16).
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
@@ -142,7 +143,7 @@ public class AdvancedUnitCommands : MonoBehaviour
             button.onClick.RemoveAllListeners();
         }
         int ModifiedManaCost = spell.ManaCost + (spell.ManaCost * (actor.Unit.GetStatusEffect(StatusEffectType.SpellForce) != null ? actor.Unit.GetStatusEffect(StatusEffectType.SpellForce).Duration/10: 0));
-        button.GetComponentInChildren<Text>().text = spell.Name + ((actor.Unit.Mana >= ModifiedManaCost || spell.IsFree) ? "" : "\n(no mana)");
+        button.GetComponentInChildren<Text>().text = spell.Name + (!spell.AvailableFor(actor) ? "\n(limit reached)" : (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree) ? "" : "\n(no mana)");
         button.onClick.AddListener(new UnityEngine.Events.UnityAction(() => State.GameManager.TacticalMode.SetMagicMode(spell)));
 
         button.onClick.AddListener(() =>
@@ -153,7 +154,7 @@ public class AdvancedUnitCommands : MonoBehaviour
 
         TacticalHudView.StyleButton(button, color);
 
-        button.interactable = (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree);
+        button.interactable = spell.AvailableFor(actor) && (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree);
         button.gameObject.SetActive(true);
         index++;
         return button;

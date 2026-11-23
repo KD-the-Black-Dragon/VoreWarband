@@ -1,4 +1,5 @@
 ﻿// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-12: Retire NightEye and StunningStrike from gameplay and Help.
 // 2026-11-07: Add Grudge I–III trait identifiers and display names (spec 40D).
 // 2026-11-05: Retire Flight globally for existing units and future species defaults (flight removal).
 // 2026-11-04: Implement exclusive baseline trait tiers, flat combat modifiers and categorized Help (spec 32).
@@ -7,6 +8,7 @@
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-20: Add inborn warrior and company leader specializations and the Archer display name.
 // 2026-11-04: Retire round-two traits and provide the QuickLearner display name (spec 31).
 // See CHANGES.md and License.txt for GPL-3.0 terms.
 // 2026-11-04: Rename DoubleAttack presentation to DoubleShot and restrict its bonus to ranged attacks (spec 31).
@@ -761,6 +763,8 @@ public enum Traits
     Grudge = 673,
     GrudgeII = 674,
     GrudgeIII = 675,
+    Warrior = 676,
+    VersatileLeader = 677,
 
 }
 
@@ -768,7 +772,7 @@ static class TraitsMethods
 {
 
     // Retain serialized IDs; this list controls active conversion abilities.
-    public static string DisplayName(Traits trait) => TieredTraits.DisplayName(trait) ?? (trait == Traits.Grudge ? "Grudge I" : trait == Traits.GrudgeII ? "Grudge II" : trait == Traits.GrudgeIII ? "Grudge III" : trait == Traits.AdaptiveTactics ? "QuickLearner" : trait == Traits.DoubleAttack ? "DoubleShot" : trait == Traits.PackDexterity ? "PackAgility" : trait == Traits.AccuteDodge ? "Dodger" : trait == Traits.Defenseless ? "EasyPrey" : trait == Traits.MadScience ? "MadMage" : trait == Traits.DyingStrike ? "Vindication" : trait == Traits.AdeptLearner ? "Talented" : trait == Traits.EvasiveBattler ? "SmokeOut" : trait == Traits.MetalBody ? "HardPrey" : trait == Traits.HealingBlood ? "Regeneration" : trait == Traits.Fearless ? "Spartan" : trait == Traits.Cowardly ? "Opossum" : trait.ToString());
+    public static string DisplayName(Traits trait) => TieredTraits.DisplayName(trait) ?? (trait == Traits.Featherweight ? "Archer" : trait == Traits.Grudge ? "Grudge I" : trait == Traits.GrudgeII ? "Grudge II" : trait == Traits.GrudgeIII ? "Grudge III" : trait == Traits.AdaptiveTactics ? "QuickLearner" : trait == Traits.DoubleAttack ? "DoubleShot" : trait == Traits.PackDexterity ? "PackAgility" : trait == Traits.AccuteDodge ? "Dodger" : trait == Traits.Defenseless ? "EasyPrey" : trait == Traits.MadScience ? "MadMage" : trait == Traits.DyingStrike ? "Vindication" : trait == Traits.AdeptLearner ? "Talented" : trait == Traits.EvasiveBattler ? "SmokeOut" : trait == Traits.MetalBody ? "HardPrey" : trait == Traits.HealingBlood ? "Regeneration" : trait == Traits.Fearless ? "Spartan" : trait == Traits.Cowardly ? "Opossum" : trait.ToString());
 
     public static bool TryParse(string name, out Traits trait)
     {
@@ -785,6 +789,8 @@ static class TraitsMethods
             return true;
         switch (trait)
         {
+            case Traits.NightEye:
+            case Traits.StunningStrike:
             case Traits.Flight:
             // Approved round-one retirement; preserve numeric IDs for stored data.
             case Traits.Alacrity:

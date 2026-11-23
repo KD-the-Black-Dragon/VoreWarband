@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-22: Remove inherited Lizard and Gnoll traits from baseline species defaults.
 // 2026-11-06: Resolve per-character frozen species metadata (spec 40A).
 // 2026-11-05: Remove Flight from every species baseline at the user's direction.
 // 2026-11-01: Resolve species metadata directly without constructing a randomized dummy Unit (spec 05A7).
@@ -283,9 +284,6 @@ static class RaceParameters
             Upkeep = 4f,
             RacialTraits = new List<Traits>()
         {
-            Traits.Resilient,
-            Traits.Intimidating,
-            Traits.GiantSlayer,
             Traits.NaturalCaster,
         },
 
@@ -522,13 +520,7 @@ static class RaceParameters
             DeployCost = 1,
             Upkeep = 4f,
 			PowerAdjustment = 1.2f,
-            RacialTraits = new List<Traits>()
-            {
-                Traits.PackVoracity,
-                Traits.SenseWeakness,
-                Traits.Biter,
-                Traits.TasteForBlood,
-            },
+            RacialTraits = new List<Traits>(),
             RaceDescription = "Sapient people with a natural affinity for melee combat.",
         };
 

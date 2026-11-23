@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-20: Verify fractional damage and mana regeneration survive tactical saves.
 // 2026-11-10: Preserve and validate the queued independent Grudge event (spec 40D narrative follow-up).
 // 2026-11-07: Preserve battle evidence and settled post-battle events across saves (spec 40D).
 // 2026-11-06: Verify hazard ownership survives battle snapshot restoration (spec 40C).
@@ -86,7 +87,7 @@ internal static class CompanyBattleSnapshot
                 x.Unit.Digested != y.Unit.Digested || x.Fled != y.Fled || (x.SelfPrey == null) != (y.SelfPrey == null) ||
                 (x.SelfPrey != null && (x.SelfPrey.TurnsDigested != y.SelfPrey.TurnsDigested || x.SelfPrey.Location != y.SelfPrey.Location)))
                 throw new InvalidOperationException("Battle unit state changed while saving.");
-            if (x.Unit.Mana != y.Unit.Mana || x.Unit.Barrier != y.Unit.Barrier || x.Unit.MaxBarrier != y.Unit.MaxBarrier ||
+            if (x.Unit.Mana != y.Unit.Mana || x.Unit.ManaRegenRemainder != y.Unit.ManaRegenRemainder || x.Unit.DamageRemainderMillionths != y.Unit.DamageRemainderMillionths || x.Unit.Barrier != y.Unit.Barrier || x.Unit.MaxBarrier != y.Unit.MaxBarrier ||
                 x.Unit.TempBoosts.HealthBoost != y.Unit.TempBoosts.HealthBoost || x.Unit.TempBoosts.ManaBoost != y.Unit.TempBoosts.ManaBoost || x.Unit.TempBoosts.ExtraAttacks != y.Unit.TempBoosts.ExtraAttacks ||
                 !x.Unit.ItemUses.SequenceEqual(y.Unit.ItemUses) || !x.Unit.ItemCooldowns.SequenceEqual(y.Unit.ItemCooldowns) ||
                 x.Unit.StatusEffects.Count != y.Unit.StatusEffects.Count || x.Unit.StatusEffects.Where((s, n) =>

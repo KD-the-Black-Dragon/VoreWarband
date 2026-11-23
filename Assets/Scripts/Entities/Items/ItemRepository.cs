@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-20: Set standard bows and Spitter Slug ranged attacks to range four.
 // 2026-10-31: Retire Goddess Pendant respawn grant; retain its battle-start effect (spec 05A3B7).
 // 2026-11-01: Exclude retired ability books from random generation (spec 05A3B17).
 // 2026-11-01: Provisional weak ranged attack for curated SpitterSlugs (spec 07).
@@ -106,8 +107,8 @@ public class ItemRepository
         {
             new Weapon(name:"Mace",description:"Moderate melee weapon", cost:4, graphic:0, damage:4, range:1, accuracyModifier: 1.25f ),
             new Weapon(name:"Axe", description:"Strong melee weapon", cost:12, graphic:2, damage:8, range:1, accuracyModifier: 1),
-            new Weapon(name:"Simple Bow", description:"Ranged weapon", cost:6, graphic:4, damage:4, range:5, accuracyModifier: 1.25f),
-            new Weapon(name:"Compound Bow", description:"Advanced Ranged weapon", cost:12, graphic:6, damage:6, range:7, accuracyModifier: 1),
+            new Weapon(name:"Simple Bow", description:"Ranged weapon", cost:6, graphic:4, damage:4, range:4, accuracyModifier: 1.25f),
+            new Weapon(name:"Compound Bow", description:"Advanced Ranged weapon", cost:12, graphic:6, damage:6, range:4, accuracyModifier: 1),
             new Accessory(name:"Helmet", description:"+8 agility", cost:6, changedStat:(int)Stat.Agility, statBonus:8 ),
             new Accessory(name:"Body Armor", description:"+6 endurance", cost:6, changedStat:(int)Stat.Endurance, statBonus:6 ),
             new Accessory(name:"Gauntlet", description:"+6 strength", cost:8, changedStat:(int)Stat.Strength, statBonus:6 ),
@@ -226,7 +227,7 @@ public class ItemRepository
             null,
             new Weapon(name:"Ant Mandibles", description:"Mandibles", cost:4, graphic:0, damage:3, range:1),
             new Weapon(name:"Gryphon Claws", description:"Gryphon Claws", cost:4, graphic:0, damage:6, range:1),
-            new Weapon(name:"Slug Slime", description:"Slug Slime", cost:2, graphic:0, damage:2, range:5, omniWeapon: true),
+            new Weapon(name:"Slug Slime", description:"Slug Slime", cost:2, graphic:0, damage:2, range:4, omniWeapon: true),
             new Weapon(name:"Slug Headbash", description:"Headbash", cost:4, graphic:0, damage:3, range:1),
             new Weapon(name:"Slug Body Slam", description:"Body Slam", cost:4, graphic:0, damage:5, range:1),
             new Weapon(name:"Slug Stinger", description:"Venomous Stinger", cost:4, graphic:0, damage:4, range:1),

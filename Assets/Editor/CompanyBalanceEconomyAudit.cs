@@ -1,4 +1,7 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-23: Verify smooth late difficulty, recovery offer floor, and road pressure.
+// 2026-11-22: Keep synthetic shopping focused on recruits’ combat specialties.
+// 2026-11-21: Handle encounters that already advance past their summary.
 // 2026-11-09: Expect campaign rules version 7 after completed boss-force cleanup migration.
 // 2026-11-09: Pass the optional enemy flag explicitly in synthetic reflected character creation.
 // 2026-11-08: Check three spaced opening contracts and the post-opening rating floor (balance follow-up item 3).
@@ -344,6 +347,14 @@ public static partial class CompanyBalanceAudit
             "Early weekly difficulty increases accelerate rather than repeat a fixed increment");
         EconomicCheck(Math.Abs(day100 - 4.886) < .001 && day1000 > 190 && day1007 > day1000,
             "Provisional curve reaches moderate pressure near day 100 and extreme, increasing pressure near day 1000");
+        double day99 = pressureAt(99), day101 = pressureAt(101), day150 = pressureAt(150), day200 = pressureAt(200);
+        EconomicCheck(Math.Abs(day150 - 12.69615) < .001 && Math.Abs(day200 - 28.75615) < .001 &&
+            day101 - day100 > day100 - day99 && day101 - day100 < .1,
+            "Late pressure starts continuously after day 100 and accelerates to the agreed provisional values");
+        double road150 = (double)C(contracts, "RoadEncounterMultiplier", day150);
+        double road200 = (double)C(contracts, "RoadEncounterMultiplier", day200);
+        EconomicCheck(road150 > 1 && road200 > road150 && road200 < 4,
+            "Late calendar pressure also scales road encounters within their existing cap");
         double encounter28 = (double)C(contracts, "RoadEncounterMultiplier", day28);
         double encounter100 = (double)C(contracts, "RoadEncounterMultiplier", day100);
         double encounter1000 = (double)C(contracts, "RoadEncounterMultiplier", day1000);
@@ -378,6 +389,9 @@ public static partial class CompanyBalanceAudit
         EconomicCheck((int)G(state, "CompanyRulesVersion") == 7 && (int)G(state, "CalendarDifficultyStartDay") == 0,
             "New campaigns enroll on their first day using the current difficulty rules");
         var town = L(state, "Towns").Cast<object>().Single(t => (int)G(t, "Tile") == (int)G(state, "Position"));
+        EconomicCheck((int)C(contracts, "OfferRating", state, 0, day100, 0.0, 20) == 3 &&
+            (int)C(contracts, "OfferRating", state, 0, day150, 0.0, 20) == 7,
+            "The easiest new offer gains half of calendar pressure, rounded down");
         var initial = L(state, "Contracts").Cast<object>().Where(c => (string)G(c, "TownId") == Id(town)).ToArray();
         int openingMin = (int)G(contracts, "OpeningTargetMinDistance"), openingMax = (int)G(contracts, "OpeningTargetMaxDistance");
         int[] openingTargets = initial.Select(c => (int)G(c, "Tile")).ToArray();
@@ -700,6 +714,7 @@ public static partial class CompanyBalanceAudit
                     row.revivals += beforeRevival - (int)G(state, "Gold"); objective = null; continue;
                 }
                 if (phase == "PostBattleEvent") { C(T("CompanyBattleSession"), "AcknowledgePostBattle", state); continue; }
+                if (phase == "PostBattleGrudgeEvent") { C(T("CompanyBattleSession"), "AcknowledgeGrudge", state); continue; }
             }
             if ((bool)C(T("CompanyRoadEvents"), "AwaitingChoice", state))
             { C(T("CompanyRoadEvents"), "ResolveDuel", state, false); continue; }
@@ -847,6 +862,7 @@ public static partial class CompanyBalanceAudit
     }
     static void EconomicWeapon(object state, object person, IEnumerable<object> catalog, int reserve, EconomicHistory row)
     {
+        if ((int)G(person, "Focus") == 2) return;
         int slot = (int)G(person, "Focus") == 1 ? 6 : 5;
         var current = U(person).Items[slot];
         int tier = current == null ? 0 : (int)G(C(T("CompanyEquipment"), "Find", (string)G(current, "CompanyDefinitionId")), "Tier");
@@ -939,7 +955,8 @@ public static partial class CompanyBalanceAudit
             (string)G(c, "Id") == (string)G(G(result, "Battle"), "ContractId") && G(c, "Status").ToString() == "Completed");
         fight.injuries = Members(result).Sum(c => L(U(c), "Injuries").Count);
         row.fights.Add(fight);
-        C(T("CompanyBattleSession"), "Acknowledge", result);
+        if (G(G(result, "Battle"), "Phase").ToString() == "Summary")
+            C(T("CompanyBattleSession"), "Acknowledge", result);
         if (!(bool)G(result, "Ended") && G(G(result, "Battle"), "Phase").ToString() == "Revival")
         { int cash = (int)G(result, "Gold"); C(T("CompanyBattleSession"), "Revive", result); row.revivals += cash - (int)G(result, "Gold"); }
         CleanupBattle(); S(view, "state", result);

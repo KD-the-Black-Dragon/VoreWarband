@@ -24,24 +24,29 @@ The following forms are available for every role in the table above:
 
 | Token form | Definition |
 | --- | --- |
-| `{role}` | The unit's display name. The game adds `the ` when it recognizes the name as a generic species or generated archetype; a recognized proper name is unchanged. |
+| `{role}` | The unit's display name, using its explicit saved name kind. Proper names are unchanged; generic species and archetypes receive `the ` unless they already begin with it. |
 | `{role.display}` | Same as `{role}`. |
 | `{role.articlename}` | Same as `{role}` and `{role.display}`. |
 | `{role.name}` | The unit's exact stored name, without an automatically added article. |
+| `{role.species}` | The unit's individual species name, such as `Avian` or `Spitter Slug`, without an article. |
 
 Replace `role` with `actor`, `predator`, `target`, `prey`, `contained`, `donor`, or `recipient`. Role names and suffixes are matched without regard to case.
 
-Automatic article detection is limited to these cases:
+Each unit stores one of three name kinds alongside its name:
 
-1. The stored name exactly matches that unit's species display name.
-2. The stored name starts with the species display name followed by one of these generated labels: `Warrior`, `Archer`, `Mage`, `Warrior (Boss)`, `Archer (Boss)`, or `Mage (Boss)`.
+- `ProperName`: a personal or player-entered name, displayed exactly as stored.
+- `GenericSpecies`: a generic species label, displayed with `the ` before it.
+- `GenericArchetype`: a generic role label such as `Avian Archer` or `Lizard Mage`, displayed with `the ` before it.
 
-If the stored name already starts with `the `, the game does not add another article. Other names are left as written. The automatic article is always `the`; the system does not choose `a` or `an`.
+The kind is assigned when the unit is named, not inferred by comparing its text to a species or a fixed list of role labels. If a generic label already starts with `the `, the game avoids adding a duplicate. The system always uses `the`; it does not choose `a` or `an`.
+
+Generated personal names and player-entered renames use `ProperName`. Campaign contract generation marks animal opponents as `GenericSpecies` and sapient opponent roles (including bosses) as `GenericArchetype`. Name-preserving copies, transformations and identity transfers retain the original kind.
 
 Examples:
 
 - `{actor.name}` might produce `Alice`.
-- `{actor.display}` might produce `Alice` or `the Avian Archer`, depending on the stored name.
+- `{actor.species}` might produce `Avian`; `{target.species}` might produce `Spitter Slug`.
+- `{actor.display}` might produce `Alice` or `the Avian Archer`, depending on the unit's explicit name kind.
 - `{target.name}` never adds an article. Use `{target.display}` when the target may be a generic species or generated archetype.
 
 If a role has no unit, a bare role such as `{target}` becomes `Unknown unit`. A role property such as `{target.name}` or `{target.he}` becomes an empty string.

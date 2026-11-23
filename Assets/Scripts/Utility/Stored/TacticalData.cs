@@ -1,4 +1,7 @@
-﻿using OdinSerializer;
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-23: Persist each side’s shared summon allowance in battle saves.
+// See CHANGES.md and License.txt for GPL-3.0 terms.
+using OdinSerializer;
 using System.Collections.Generic;
 using TacticalBuildings;
 
@@ -27,6 +30,9 @@ public class TacticalData
 
     [OdinSerialize]
     public int currentTurn;
+
+    [OdinSerialize]
+    internal Dictionary<int, int> summonCasts;
 
     [OdinSerialize]
     public bool attackersTurn;

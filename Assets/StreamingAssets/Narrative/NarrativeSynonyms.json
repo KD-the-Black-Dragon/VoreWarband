@@ -4,27 +4,210 @@
     "stomach": [
       "stomach",
       "belly",
-      "gut"
+      "gut",
+      "paunch"
     ],
      "cock": [
       "cock",
       "dick",
       "shaft"
     ],
-     "hungry": [
+     "greedy": [
       "hungry",
       "ravenous",
-      "greedy"
+      "greedy",
+      "steamy",
+      "hot",
+      "slimy",
+      "wet",
+      "moist",
+      "rapacious",
+      "gluttonous",
+      "insatiable",
+      "voracious",
+      "humid",
+      "demanding",
+      "bottomless",
+      "sweltering",
+      "humid",
+      "clammy",
+      "slick",
+      "gooey",
+      "squishy",
+      "rubbery",
+      "pliable",
+      "supple",
+      "constricting",
+      "compressing",
+      "pulsating",
+      "churning",
+      "gurgling",
+      "rumbling",
+      "heavy",
+      "mercliless",
+      "ruthless",
+      "rumbling",
+      "growling",
+      "bubbling",
+      "burbling",
+      "sloshing",
+      "squeezing",
+      "rippling",
+      "roiling",
+      "implacable"
+    ],
+     "hungry": [
+      "quivering",
+      "cavernous",
+      "expansive",
+      "hungry",
+      "ravenous",
+      "greedy",
+      "steamy",
+      "hot",
+      "slimy",
+      "wet",
+      "moist",
+      "munchy",
+      "rapacious",
+      "gluttonous",
+      "insatiable",
+      "voracious",
+      "humid",
+      "eager",
+      "demanding",
+      "bottomless",
+      "sweltering",
+      "humid",
+      "clammy",
+      "slick",
+      "slippery",
+      "dripping",
+      "squishy",
+      "rubbery",
+      "pliable",
+      "supple",
+      "constricting",
+      "compressing",
+      "pulsating",
+      "churning",
+      "gurgling",
+      "rumbling",
+      "mercliless",
+      "ruthless",
+      "squeezing",
+      "rippling",
+      "implacable"
     ],
      "balls": [
       "balls",
       "sack",
-      "ballsack"
+      "ballsack",
+      "nuts"
     ],
      "delicious": [
       "delicious",
       "tasty",
-      "delectable"
+      "delectable",
+      "savory"
+    ],
+     "satisfying": [
+      "satisfying"
+    ],
+     "prey": [
+      "prey",
+      "victim"
+    ],
+     "stuffed": [
+      "stuffed",
+      "engorged",
+      "loaded",
+      "packed"
+    ],
+     "helpless": [
+      "helpless",
+      "defenseless",
+      "impotent",
+      "vulnerable"
+    ],
+     "exhausted": [
+      "exhausted",
+      "tired",
+      "worn out",
+      "drained"
+    ],
+     "grabs": [
+      "grabs",
+      "snatches",
+      "catches"
+    ],
+     "squeezes": [
+      "squeezes",
+      "crushes",
+      "presses",
+      "constricts"
+    ],
+     "tight": [
+      "tight",
+      "crushing",
+      "pressing",
+      "constricting"
+    ],
+     "sudden": [
+      "sudden",
+      "rapid",
+      "quick"
+    ],
+     "growl": [
+      "growl",
+      "purr",
+      "rumble"
+    ],
+     "quickly": [
+      "quickly",
+      "rapidly"
+    ],
+     "throat": [
+      "throat",
+      "gullet"
+    ],
+     "mouth": [
+      "mouth",
+      "maw",
+      "gape",
+      "jaws"
+    ],
+     "bulge": [
+      "bulge",
+      "lump",
+      "contour"
+    ],
+     "swallow": [
+      "swallow",
+      "gulp",
+      "devour",
+      "gulp",
+      "gobble",
+      "guzzle"
+    ],
+     "chub": [
+      "chub",
+      "fat",
+      "pudge",
+      "bulk",
+      "belly fat",
+      "added weight"
+    ],
+     "semen": [
+      "cum",
+      "spunk",
+      "cream",
+      "white goo",
+      "white slime",
+      "ball batter"
     ]
+
+
+    
   }
 }

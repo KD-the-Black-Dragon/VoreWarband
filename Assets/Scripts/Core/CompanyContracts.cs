@@ -1,4 +1,7 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-23: Smoothly accelerate calendar difficulty after day 100.
+// 2026-11-23: Raise the minimum new contract rating gradually with calendar pressure.
+// 2026-11-11: Mark generated contract opponents as generic species or archetypes for reliable narrative display.
 // 2026-11-09: Release completed boss-force records after payout while preserving contract history (mission follow-up).
 // 2026-11-09: Add power-budgeted boss contracts with persistent boss objectives (campaign mission expansion).
 // 2026-11-09: Select enemy mage spellbooks by enemy level rather than player reputation.
@@ -64,6 +67,8 @@ internal static class CompanyContracts
         long days = Math.Max(0L, (long)ageDays - ProtectedDays);
         // Provisional calibration curve: no early pressure, gentle weekly onset, then an accelerating quadratic ramp.
         double pressure = .05 * days + .00015 * days * days;
+        long lateDays = Math.Max(0L, (long)ageDays - 100);
+        pressure += .0015 * lateDays * lateDays;
 #if UNITY_EDITOR
         if (CalendarPressureAuditTransform != null)
             pressure = CalendarPressureAuditTransform(ageDays, pressure);
@@ -115,7 +120,10 @@ internal static class CompanyContracts
     static int OfferRating(CompanyCampaign state, int offerIndex, double pressure, double companyPower, int maximumRating)
     {
         int maximum = (int)Math.Min(int.MaxValue, (long)maximumRating + RoundedPressureBonus(state, pressure));
-        int minimum = MinimumOfferRatingForState(state, companyPower, maximum);
+        int companyMinimum = MinimumOfferRatingForState(state, companyPower, maximum);
+        // Easier contracts remain available, but their floor rises at half the calendar rate.
+        long timeMinimum = (long)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, pressure) * .5));
+        int minimum = (int)Math.Min((long)maximum, (long)companyMinimum + timeMinimum);
         if (offerIndex == 0) return minimum;
         if (offerIndex == 3) return maximum;
         return minimum + state.Next(Math.Max(1, maximum - minimum + 1));
@@ -135,14 +143,14 @@ internal static class CompanyContracts
             int level = levelFloor + state.Next(levelCeiling - levelFloor + 1);
             var enemy = CompanyEconomy.Create(state, race, focus, false, level, enemy: true);
             AddEnemySpecialtyTrait(state, enemy.Unit, focus, level);
-            enemy.Unit.Name = SpeciesPolicy.DisplayName(race) + " " + new[] { "Warrior", "Archer", "Mage" }[enemy.Focus];
+            enemy.Unit.SetName(SpeciesPolicy.DisplayName(race) + " " + new[] { "Warrior", "Archer", "Mage" }[enemy.Focus], UnitNameKind.GenericArchetype);
             return enemy;
         }
         return CompanyEconomy.Random(state, () =>
         {
             var unit = new Unit(1, race, 0, true, itemContext: CompanyEquipment.Repository, companyLoadout: true);
             unit.SetItem(CompanyEquipment.Create("natural.slug"), (int)CompanySlot.Ranged);
-            unit.Name = SpeciesPolicy.DisplayName(race);
+            unit.SetName(SpeciesPolicy.DisplayName(race), UnitNameKind.GenericSpecies);
             unit.UpdateSpells(); unit.Health = unit.MaxHealth;
             return new CompanyCharacter { Id = Guid.NewGuid().ToString("N"), Unit = unit, BaseWage = 0 };
         });
@@ -188,7 +196,7 @@ internal static class CompanyContracts
             AddEnemySpecialtyTrait(state, boss.Unit, 1, bossLevel);
             var melee = CompanyEquipment.Generated(state, CompanySlot.Melee, bossLevel);
             boss.Unit.SetItem(CompanyEquipment.Create(melee.Id), (int)CompanySlot.Melee);
-            boss.Unit.Name = SpeciesPolicy.DisplayName(bossRace) + " Archer (Boss)";
+            boss.Unit.SetName(SpeciesPolicy.DisplayName(bossRace) + " Archer (Boss)", UnitNameKind.GenericArchetype);
         }
         var pool = boss == null ? regularPool : regularPool.Concat(new[] { boss }).ToArray();
         var powers = pool.ToDictionary(c => c.Id, c => Power(c.Unit));

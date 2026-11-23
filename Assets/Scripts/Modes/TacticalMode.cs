@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-23: Track and persist two summon casts per side per battle.
+// 2026-11-20: Reduce automatically scaled battlefield dimensions for small squads.
+// 2026-11-12: Start each battle with an empty tactical unit inspection panel.
 // 2026-11-07: Record voluntary retreat outcomes for post-battle event evidence (spec 40D).
 // 2026-11-06: Treat ongoing ground-fire damage as a non-hit effect (spec 40C).
 // Modified for the VoreWar mercenary-company conversion.
@@ -177,6 +180,20 @@ public class TacticalMode : SceneBase
     public bool SkipPseudo = false;
 
     internal int currentTurn = 1;
+
+    const int SummonLimitPerSide = 2;
+    Dictionary<int, int> summonCasts = new Dictionary<int, int>();
+    internal bool CanSummon(Actor_Unit actor)
+    {
+        if (actor == null || actor.Unit == null) return false;
+        int side = TacticalUtilities.GetPreferredSide(actor.Unit, attackerSide, defenderSide);
+        int used; return !summonCasts.TryGetValue(side, out used) || used < SummonLimitPerSide;
+    }
+    internal void RecordSummon(Actor_Unit actor)
+    {
+        int side = TacticalUtilities.GetPreferredSide(actor.Unit, attackerSide, defenderSide);
+        int used; summonCasts.TryGetValue(side, out used); summonCasts[side] = used + 1;
+    }
 
     int lastDiscard = 5;
 
@@ -467,7 +484,7 @@ public class TacticalMode : SceneBase
         if (Config.AutoScaleTactical)
         {
             int tempCount = (village?.Garrison ?? 0) + invader.Units.Count() + (defender?.Units.Count() ?? 0);
-            int size = 16 + (int)(2 * (Mathf.Sqrt(tempCount)));
+            int size = AutomaticBattlefieldSize(tempCount);
             Config.World.TacticalSizeX = size;
             Config.World.TacticalSizeY = size;
         }
@@ -482,6 +499,7 @@ public class TacticalMode : SceneBase
         attackersTurnCheck = true;
 
         currentTurn = 1;
+        summonCasts.Clear();
         corpseCount = 0;
 
         units = new List<Actor_Unit>();
@@ -674,6 +692,9 @@ public class TacticalMode : SceneBase
         }
 
     }
+
+    internal static int AutomaticBattlefieldSize(int totalUnits)
+    { return Math.Max(16, 14 + (int)(2 * Mathf.Sqrt(Math.Max(0, totalUnits)))); }
 
     void RefreshRevivalSetting()
     {
@@ -1075,6 +1096,8 @@ public class TacticalMode : SceneBase
 
         if (hudPresentation == null) hudPresentation = new TacticalHudView(this);
         InfoPanel = new InfoPanel(InfoUI);
+        InfoPanel.HidePanel();
+        remainingLockedPanelTime = 0;
         Translator = new Translator();
         UpdateEndTurnButtonText();
         StatusUI.EndTurn.interactable = IsPlayerTurn;
@@ -1205,6 +1228,7 @@ public class TacticalMode : SceneBase
             DefenderName = DefenderName,
 
             currentTurn = currentTurn,
+            summonCasts = new Dictionary<int, int>(summonCasts),
 
             currentAI = currentAI,
             attackerAI = attackerAI,
@@ -1250,6 +1274,7 @@ public class TacticalMode : SceneBase
         attackerSide = data.attackerSide;
 
         currentTurn = data.currentTurn;
+        summonCasts = data.summonCasts == null ? new Dictionary<int, int>() : new Dictionary<int, int>(data.summonCasts);
 
         attackersTurn = data.attackersTurn;
         attackersTurnCheck = data.attackersTurn;

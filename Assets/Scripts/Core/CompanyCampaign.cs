@@ -1,6 +1,8 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-20: Store the quoted value of a new mage recruit's innate spell.
 // 2026-11-09: Advance campaign rules version for pruning paid boss-contract forces from saved campaigns (mission follow-up).
 // 2026-11-08: Persist company identity and terminal-history state (spec 40E).
+// 2026-11-13: Mark generated biographies for dynamic name and pronoun rendering.
 // 2026-11-08: Persist the calendar-difficulty enrollment day for safe campaign migration (spec 40F).
 // 2026-11-08: Version saved contracts for deferred enemy generation at first battle entry (spec 09 follow-up).
 // 2026-11-07: Persist permanent Grudge wage raises after post-battle events (spec 40D).
@@ -33,8 +35,10 @@ internal sealed class CompanyCharacter
     public string Id;
     public Unit Unit;
     public string Biography;
+    public bool BiographyUsesTokens;
     public int Debt;
     public int BaseWage = 18;
+    public int RecruitInnateSpellCost;
     public int GrudgeWageSurcharge;
     public int DebtDueDay = -1;
     public int WarningShownDay = -1;

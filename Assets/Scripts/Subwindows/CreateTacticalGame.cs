@@ -1,4 +1,6 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-13: Avoid repeating initial setup and record opt-in Single Battle opening timings.
+// 2026-11-13: Wait visibly for background audio before starting a battle.
 // 2026-10-30: Restrict setup, previews and bulk generation to approved species; handle empty pools (spec 03A1).
 // 2026-11-01: Construct only the retained standalone battle World context (spec 05A5).
 // 2026-11-01: Keep skirmish selections bound to stable species IDs with singular display labels (09–10 feedback).
@@ -45,16 +47,20 @@ public class CreateTacticalGame : MonoBehaviour
     bool refreshingSpeciesChoices;
     SingleBattleSetupView presentation;
 
-    public void Start()
-    {
-        RefreshSpeciesChoices();
-        EnsurePresentation();
-    }
-
     internal void Open()
     {
+        StartupProfile.Mark("Single Battle setup begins");
         RefreshSpeciesChoices();
+        StartupProfile.Mark("Single Battle species previews ready");
         EnsurePresentation();
+        StartupProfile.Mark("Single Battle controls ready");
+        if (StartupProfile.Enabled) StartCoroutine(RecordSetupFrame());
+    }
+
+    private IEnumerator RecordSetupFrame()
+    {
+        yield return new WaitForEndOfFrame();
+        StartupProfile.Mark("Single Battle first frame rendered");
     }
 
     void EnsurePresentation()
@@ -429,6 +435,7 @@ public class CreateTacticalGame : MonoBehaviour
     {
         if (!CanCreateBattle())
             return;
+        if (State.GameManager.SoundManager.WaitForAudio(CreateTactical)) return;
         int fightersA;
         int fightersB;
         int levelA;

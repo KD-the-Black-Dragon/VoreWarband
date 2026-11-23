@@ -1,4 +1,6 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-20: Keep combat specialties inborn when assigning or removing personal traits.
+// 2026-11-12: Draw compatible starting recruit traits from post-battle outcomes.
 // 2026-11-10: Exclude Grudge III mercenaries as recipients and skip the notice when none can upgrade (40D follow-up).
 // 2026-11-10: Require meaningful activity samples for mundane performance events (40D narrative follow-up).
 // 2026-11-10: Count actual spell casts for the approved magic-event sample floors (40D narrative follow-up).
@@ -138,12 +140,12 @@ internal static class CompanyPostBattleTraits
     }
 
     static readonly HashSet<string> GoodNames = Names(@"
-        AcidImmunity AcidResistant ArcaneMagistrate Berserk Biter BladeDance Blitz BoggingSlime BornToMove BoundWeapon Bulky ColdTolerance Colossal Crusher Dazzle DefensiveStance DexterousDefense DireInfection DoubleShot DualStomach Duelist EfficientGuts EscapeArtist FastAbsorption FastCaster FastDigestion FasterAbsorption FasterDigestion FearsomeAppetite Fit Finesse FocusedDodge ForcefulBlow Frenzy Fervor GiantSlayer GlueBomb Grounded HardSkin HotBlooded Huge Intimidating InvigoratingEscape IronGut KeenEye KeenReflexes Large LavaWalker MadMage MagicSynthesis ManaBurn ManaDynamo MetabolicSurge MountainWalker NaturalCaster NightEye NimbleClimber PackAgility PackMind PackStrength PackTactics PackVoracity Paralyzer PassThrough PeakCondition Perseverance Petrifier PoisonSpit PollenProjector Pounce PowerCaster QuickLearner RangedVore Ravenous Regeneration Resilient SedativeStomach SenseWeakness SmokeOut SpectralStep SpellBlade SteadyStomach Stinger StretchyInsides StunningStrike SweepingStrikes SwiftStrike TailStrike Talented TasteForBlood Tenacious ThrillSeeker Titanic Toxic Unflinching UnpleasantDigestion Vampirism VenomousBite VenomShock Vindication ViralBiology WaterWalker Webber ManaBattery Hearty KeenShot Dodger HardPrey MagicFinesse Precise WideMaw Assassin");
+        AcidImmunity AcidResistant ArcaneMagistrate Berserk Biter BladeDance Blitz BoggingSlime BornToMove BoundWeapon Bulky ColdTolerance Colossal Crusher Dazzle DefensiveStance DexterousDefense DireInfection DoubleShot DualStomach Duelist EfficientGuts EscapeArtist FastAbsorption FastCaster FastDigestion FasterAbsorption FasterDigestion FearsomeAppetite Fit Finesse FocusedDodge ForcefulBlow Frenzy Fervor GiantSlayer GlueBomb Grounded HardSkin HotBlooded Huge Intimidating InvigoratingEscape IronGut KeenEye KeenReflexes Large LavaWalker MadMage MagicSynthesis ManaBurn ManaDynamo MetabolicSurge MountainWalker NaturalCaster NightEye NimbleClimber PackAgility PackMind PackStrength PackTactics PackVoracity Paralyzer PassThrough PeakCondition Perseverance Petrifier PoisonSpit PollenProjector Pounce PowerCaster QuickLearner RangedVore Ravenous Regeneration Resilient SedativeStomach SenseWeakness SmokeOut SpectralStep SpellBlade SteadyStomach Stinger StretchyInsides StrongMelee StunningStrike SweepingStrikes SwiftStrike TailStrike Talented TasteForBlood Tenacious ThrillSeeker Titanic Toxic Unflinching UnpleasantDigestion Vampirism VenomousBite VenomShock Vindication ViralBiology WaterWalker Webber ManaBattery Hearty KeenShot Dodger HardPrey MagicFinesse Precise WideMaw Assassin");
     static readonly HashSet<string> BadNames = Names(@"
         AwfulAim DesertImpedence Diseased EasyPrey ElecVulnerable EasyToVore Farsighted FireVulnerable FoodComaProne Foolish ForestImpedence GrassImpedence Greedy HighlyAbsorbable HillImpedence IceVulnerable IdealSustenance Illness IntrusiveAppetite Lethargic Nauseous Opossum PleasantDigestion PoorConstitution ProteinRich SlowAbsorption SlowDigestion SlowerAbsorption SlowerDigestion SlowerMetabolism SlowMetabolism Small SnowImpedence SoftBody Spartan Submissive SwampImpedence Timid Tiny VolcanicImpedence Brutish Clumsy ErrantMage Fizzler Flatfooted Frail MagicIneptitude MagicVulnerable Nearsighted RangedIneptitude WeakAttack WeakBones WeakGullet");
     static readonly HashSet<string> SoftRetiredNames = Names(@"
         AcellularBody AllOutFirstStrike Competitive Crystaline Disgusting EasilySatisfied Elite Elementist Feral GelatinousBody HeavyPounce ManaAttuned ManaBarrier ManaDrain ManaRich PleasurableTouch SerialSwallower SiphoningAura SleepItOff Tasty Tempered WastefulProcessing WeaponChanneler");
-    static readonly HashSet<string> InbornNames = Names("Colossal Featherweight Huge Large Small Tiny Titanic");
+    static readonly HashSet<string> InbornNames = Names("Archer Colossal Huge Large NaturalCaster Small Tiny Titanic VersatileLeader Warrior");
     static readonly HashSet<Traits> GrudgeTiers = new HashSet<Traits> { Traits.Grudge, Traits.GrudgeII, Traits.GrudgeIII };
     static readonly Traits[] GrudgeFamily = { Traits.Grudge, Traits.GrudgeII, Traits.GrudgeIII };
 
@@ -355,6 +357,43 @@ internal static class CompanyPostBattleTraits
     static readonly Traits[] MagicBad = { Traits.ErrantMage, Traits.MagicIneptitude };
     static readonly Traits[] ManaGood = { Traits.ManaBattery, Traits.PowerCaster, Traits.MagicProwess };
     static readonly Traits[] ManaBad = { Traits.Fizzler, Traits.MagicIneptitude };
+
+    // Draw from event outcomes without replacing innate traits or opposing tiers.
+    internal static void AssignRecruitTraits(CompanyCampaign campaign, Unit unit, bool thirdTrait)
+    {
+        var good = new[] { DigestGood, EscapeGood, InjuryGood, LossGood, WitnessGood, LastGood, SurvivalGood, MeleeGood, RangedGood, MagicGood, ManaGood, new[] { Traits.Assassin } }
+            .SelectMany(pool => pool).Distinct().Where(t => RecruitEligible(unit, t, CompanyTraitPolarity.Good)).ToArray();
+        var bad = new[] { DigestBad, EscapeBad, InjuryBad, LossBad, WitnessBad, LastBad, SurvivalBad, MeleeBad, RangedBad, MagicBad, ManaBad, new[] { Traits.Brutish } }
+            .SelectMany(pool => pool).Distinct().Where(t => RecruitEligible(unit, t, CompanyTraitPolarity.Bad)).ToArray();
+        var viableGood = good.Where(g => bad.Any(b => RecruitCompatible(g, b))).ToArray();
+        if (viableGood.Length == 0) throw new InvalidOperationException("No compatible good and bad recruit traits are available.");
+        Traits first = viableGood[campaign.Next(viableGood.Length)];
+        var viableBad = bad.Where(b => RecruitCompatible(first, b)).ToArray();
+        Traits second = viableBad[campaign.Next(viableBad.Length)];
+        if (!unit.AddPermanentTrait(first) || !unit.AddPermanentTrait(second))
+            throw new InvalidOperationException("Could not assign recruit traits.");
+        if (thirdTrait)
+        {
+            var extra = good.Concat(bad).Where(t => RecruitEligible(unit, t, Polarity(t))).ToArray();
+            if (extra.Length > 0 && !unit.AddPermanentTrait(extra[campaign.Next(extra.Length)]))
+                throw new InvalidOperationException("Could not assign the recruit's third trait.");
+        }
+    }
+
+    static bool RecruitEligible(Unit unit, Traits trait, CompanyTraitPolarity polarity)
+    {
+        if (polarity == CompanyTraitPolarity.Neutral || Polarity(trait) != polarity || IsInborn(trait) ||
+            GrudgeTiers.Contains(trait) || TraitsMethods.IsRetired(trait) || unit.GetTraits.Contains(trait)) return false;
+        var family = TieredTraits.Find(trait);
+        return family == null || !unit.GetTraits.Any(existing => TieredTraits.Find(existing)?.Effect == family.Effect);
+    }
+
+    static bool RecruitCompatible(Traits first, Traits second)
+    {
+        if (first == second) return false;
+        var a = TieredTraits.Find(first); var b = TieredTraits.Find(second);
+        return a == null || b == null || a.Effect != b.Effect;
+    }
 
     static void Add(List<Occurrence> list, int priority, string subject, string description, Traits[] good, Traits[] bad)
     { list.Add(new Occurrence { Priority = priority, SubjectId = subject, Description = description, Good = good, Bad = bad }); }
@@ -584,6 +623,7 @@ internal static class CompanyPostBattleTraits
 
     internal static CompanyTraitPolarity Polarity(Traits trait)
     {
+        if (trait == Traits.Warrior || trait == Traits.VersatileLeader) return CompanyTraitPolarity.Good;
         string name = Name(trait);
         if (SoftRetiredNames.Contains(name)) return CompanyTraitPolarity.Neutral;
         if (GoodNames.Contains(name)) return CompanyTraitPolarity.Good;

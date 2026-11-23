@@ -1,4 +1,9 @@
-﻿// Modified for the VoreWar mercenary-company conversion.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-13: Prepare curated species artwork using the existing species policy.
+// 2026-11-13: Prepare campaign and empty save interfaces before the main menu.
+// 2026-11-13: Prepare Single Battle before showing the main menu to avoid a first-click pause.
+// 2026-11-13: Record opt-in timings for main-menu initialization.
+// 2026-11-13: Place High Scores above the Credits button.
 // 2026-11-04: Add isolated password-gated developer battle/recovery controls (spec 34 slice 2).
 // 2026-10-30: Retire startup authoring/tutorial/map routes and route trait warning through the gate (spec 02B).
 // 2026-10-30: Guard the empty approved roster before entering old campaign setup (spec 03A1).
@@ -33,15 +38,33 @@ public class StartMode : SceneBase
 
     public void Start()
     {
+        StartupProfile.Mark("Main menu initialization begins");
         State.GameManager.Menu.Options.LoadFromStored();
         State.GameManager.Menu.CheatMenu.LoadFromStored();
         versionNumber.text = "Version: 1.0";
         StyleMainMenu();
+        StartupProfile.Mark("Main menu styled");
         State.GameManager.Menu.ContentSettings.Refresh();
         UpdatePresetsVisible();
         State.LoadRaceData();
+        StartupProfile.Mark("Content settings and species data loaded");
+        foreach (Race race in SpeciesPolicy.GetCuratedSpecies()) Races.GetRace(race);
+        StartupProfile.Mark("Curated species artwork prepared");
+        // Prepare the setup screen before the first menu frame so its initial species
+        // and UI initialization cannot interrupt the player's first button click.
+        CreateTacticalGame.gameObject.SetActive(true);
+        CreateTacticalGame.Open();
+        CreateTacticalGame.gameObject.SetActive(false);
+        StartupProfile.Mark("Single Battle prepared during startup");
+        if (companyCampaignView == null) companyCampaignView = gameObject.AddComponent<CompanyCampaignView>();
+        companyCampaignView.PrepareInterface(this);
+        StartupProfile.Mark("Campaign interface prepared during startup");
+        CompanySaveMenu.Prepare(companyCampaignView);
+        StartupProfile.Mark("Save interface prepared during startup");
+        AssetBundleLoader.ReportSpriteProfile();
         CompanyHistoryStore.RecoverIronmanCleanup();
         RunTaggedTraitCheck();
+        StartupProfile.Mark("Main menu initialization complete");
     }
 
     CompanyCampaignView companyCampaignView;
@@ -99,10 +122,10 @@ public class StartMode : SceneBase
         PlaceMainButton("Create Tactical Button", "Single Battle", 328);
         PlaceMainButton("Load Game Button", "Load Game", 236);
         PlaceMainButton("Options Button", "Options", 144);
-        PlaceHighScoresButton();
         PlaceCornerButton("Credits Button", 204);
         PlaceCornerButton("Help Button", 120);
         PlaceCornerButton("Exit Game Button", 0);
+        PlaceHighScoresButton();
         DeveloperBattleLab.AddMenuButton(this);
         ReplaceTitleWithLogo();
         UITheme.StyleText(versionNumber, 28); versionNumber.color = UITheme.Muted;
@@ -112,11 +135,15 @@ public class StartMode : SceneBase
     void PlaceHighScoresButton()
     {
         var go = UITheme.Node("High Scores Button", UI.transform);
-        var rect = go.GetComponent<RectTransform>(); UITheme.Place(rect, 0, 52, 460, 76);
+        var rect = go.GetComponent<RectTransform>();
+        var credits = UI.transform.Find("Credits Button").GetComponent<RectTransform>();
+        rect.anchorMin = credits.anchorMin; rect.anchorMax = credits.anchorMax; rect.pivot = credits.pivot;
+        rect.sizeDelta = credits.sizeDelta;
+        rect.anchoredPosition = credits.anchoredPosition + new Vector2(0, 84);
         var image = UITheme.Surface(go, UITheme.Control, true);
         var button = go.AddComponent<Button>(); button.targetGraphic = image; UITheme.StyleSelectable(button);
         button.onClick.AddListener(OpenHighScores);
-        var label = UITheme.Label(go.transform, "High Scores", 8, 4, 444, 68, 32);
+        var label = UITheme.Label(go.transform, "High Scores", 8, 4, 384, 60, 32);
         label.alignment = TextAnchor.MiddleCenter;
     }
 

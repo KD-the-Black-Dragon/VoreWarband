@@ -1,4 +1,5 @@
-﻿// Modified for the VoreWar mercenary-company conversion.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-23: Disable summon choices when the side’s battle allowance is exhausted.
 // 2026-11-05: Align vore command eligibility with the downed-prey capacity rule.
 // See CHANGES.md and License.txt for GPL-3.0 terms.
 // Modified for the VoreWar mercenary-company conversion.
@@ -474,7 +475,7 @@ public class RightClickMenu : MonoBehaviour
         else
             Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name} (no mana)";
         Buttons[currentButton].onClick.AddListener(() => spell.TryCast(actor, target));
-        if ((range < spell.Range.Min || range > spell.Range.Max || actor.Unit.Mana < ModifiedManaCost) && !spell.IsFree)
+        if (!spell.AvailableFor(actor) || ((range < spell.Range.Min || range > spell.Range.Max || actor.Unit.Mana < ModifiedManaCost) && !spell.IsFree))
             Buttons[currentButton].interactable = false;
         Buttons[currentButton].onClick.AddListener(FinishAction);
         currentButton++;
@@ -486,12 +487,14 @@ public class RightClickMenu : MonoBehaviour
         int ModifiedManaCost = spell.ManaCost + 
             (spell.ManaCost * (actor.Unit.GetStatusEffect(StatusEffectType.SpellForce) != null ? actor.Unit.GetStatusEffect(StatusEffectType.SpellForce).Duration/10 : 0));
 
-        if (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree)
+        if (!spell.AvailableFor(actor))
+            Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name} (limit reached)";
+        else if (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree)
             Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name}";
         else
             Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name} (no mana)";
         Buttons[currentButton].onClick.AddListener(() => spell.TryCast(actor, location));
-        if ((range < spell.Range.Min || range > spell.Range.Max || actor.Unit.Mana < ModifiedManaCost) && !spell.IsFree)
+        if (!spell.AvailableFor(actor) || ((range < spell.Range.Min || range > spell.Range.Max || actor.Unit.Mana < ModifiedManaCost) && !spell.IsFree))
             Buttons[currentButton].interactable = false;
         Buttons[currentButton].onClick.AddListener(FinishAction);
         currentButton++;

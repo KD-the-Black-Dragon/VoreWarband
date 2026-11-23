@@ -1,4 +1,8 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-21: Allow an editor-only non-mage mana experiment.
+// 2026-11-20: Preserve fractional incoming hit damage during combat and battle saves.
+// 2026-11-20: Rebalance health, mana and starting stats; initialize inborn specialties and preserve fractional mana regeneration.
+// 2026-11-11: Store explicit proper-name/species/archetype metadata and preserve it through identity copies.
 // 2026-11-09: Remove retired Icicle from NaturalCaster and replace redundant Dragon Pyre with Cinder Field.
 // 2026-11-08: Rebind loaded company weapon names and native art families from stable catalog IDs.
 // 2026-11-08: Persist the last weapon category used by company campaign characters.
@@ -39,6 +43,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+
+public enum UnitNameKind
+{
+    ProperName,
+    GenericSpecies,
+    GenericArchetype
+}
 
 public enum UnitType
 {
@@ -109,6 +120,8 @@ public class Unit
     [OdinSerialize] internal bool Digested;
     [OdinSerialize] internal bool Downed;
     [OdinSerialize] internal int TemporaryHealth;
+    [OdinSerialize] internal int ManaRegenRemainder;
+    [OdinSerialize] internal int DamageRemainderMillionths;
     [OdinSerialize] List<CompanyInjury> injuries;
     [OdinSerialize] internal bool PermanentInjuryImmune;
     [OdinSerialize] internal bool AttritionInjuryChecked;
@@ -148,10 +161,10 @@ public class Unit
     }
     internal int LastingHealth { get { return Math.Max(0, Health - TemporaryHealth); } }
     internal void BeginCombat()
-    { EnemiesDigestedThisBattle = 0; TemporaryHealth = 0; Downed = false; Digested = false; AttritionInjuryChecked = false; BattleActive = true; }
+    { EnemiesDigestedThisBattle = 0; TemporaryHealth = 0; ManaRegenRemainder = 0; DamageRemainderMillionths = 0; Downed = false; Digested = false; AttritionInjuryChecked = false; BattleActive = true; }
     internal void FinishCombat()
     {
-        int lasting = LastingHealth; BattleActive = false; TemporaryHealth = 0;
+        int lasting = LastingHealth; BattleActive = false; TemporaryHealth = 0; ManaRegenRemainder = 0; DamageRemainderMillionths = 0;
         int baseline = Math.Min(HealingCeiling, Math.Max(1, (int)Math.Ceiling(MaxHealth * .15)));
         if (!Digested && Type != UnitType.Summon) Health = Math.Min(MaxHealth, Math.Max(lasting, baseline));
         Downed = false;
@@ -199,7 +212,7 @@ public class Unit
     internal int Barrier { get; private set; }
     [OdinSerialize]
     internal int MaxBarrier { get; private set; }
-    internal int MaxMana => Math.Max(0, (int)Math.Floor(((int)(3 * GetStatBase(Stat.Intelligence) * TraitBoosts.ManaMultiplier) +
+    internal int MaxMana => Math.Max(0, (int)Math.Floor(((int)(ExperimentalManaBase * TraitBoosts.ManaMultiplier) +
         (int)TieredTraits.Amount(this, TierEffect.MaxMana)) * (double)CompanyInjuries.ManaMultiplier(this) + .0001));
     internal int MaxStamina => (int)((3 * GetStatBase(Stat.Strength)) * TraitBoosts.StaminaMultiplier);
 
@@ -210,7 +223,7 @@ public class Unit
             WarbandStats.Canonical((Stat)i.ChangedStat) == Stat.Strength).Sum(i => i.StatBonus);
         return Math.Max(1, GetStatBase(Stat.Strength) - equipped);
     }
-    public int MaxHealth => Stats == null ? 1 : Math.Max(1, (int)(3 * BaseStrengthForHealth() * TraitBoosts.HealthMultiplier) +
+    public int MaxHealth => Stats == null ? 1 : Math.Max(1, (int)((2 * BaseStrengthForHealth() + Math.Min(10, BaseStrengthForHealth())) * TraitBoosts.HealthMultiplier) +
         TempBoosts.HealthBoost + (int)TieredTraits.Amount(this, TierEffect.MaxHealth));
     internal int HealingCeiling => CompanyInjuries.HealingCeiling(this);
     internal void ClearLabTraits()
@@ -235,6 +248,17 @@ public class Unit
             actor?.HandleDownedTransition();
         }
     }
+    int ExperimentalManaBase
+    {
+        get
+        {
+#if UNITY_EDITOR
+            if (WarbandBalanceExperiment.Active && !WarbandStats.IsMage(this)) return Math.Max(4, GetStatBase(Stat.Intelligence) / 2);
+#endif
+            return (WarbandStats.IsMage(this) ? 4 : 2) * GetStatBase(Stat.Intelligence);
+        }
+    }
+
     internal void ClampInjuryMana() { Mana = Math.Min(Mana, MaxMana); }
 
     private int GetHealthBoosts()
@@ -371,6 +395,8 @@ public class Unit
     [OdinSerialize]
     public string Name { get; set; }
     [OdinSerialize]
+    public UnitNameKind NameKind = UnitNameKind.ProperName;
+    [OdinSerialize]
     public List<string> Pronouns;
 
     [OdinSerialize]
@@ -382,6 +408,36 @@ public class Unit
             GeneratePronouns();
         return Pronouns[num];
     }
+
+    public void SetName(string name, UnitNameKind kind = UnitNameKind.ProperName)
+    {
+        Name = name;
+        NameKind = kind;
+    }
+
+    public void CopyNameFrom(Unit unit)
+    {
+        if (unit == null)
+        {
+            SetName(null);
+            return;
+        }
+        SetName(unit.Name, unit.NameKind);
+    }
+
+    public string GetDisplayName()
+    {
+        if (string.IsNullOrEmpty(Name))
+            return "Unknown unit";
+        string name = Name;
+        if (NameKind != UnitNameKind.GenericSpecies && NameKind != UnitNameKind.GenericArchetype)
+            return name;
+
+        if (name.TrimStart().StartsWith("the ", StringComparison.OrdinalIgnoreCase))
+            return name;
+        return "the " + name;
+    }
+
     [OdinSerialize]
     public UnitType Type;
     [OdinSerialize]
@@ -659,6 +715,27 @@ public class Unit
         Mana += amt;
         if (Mana > MaxMana)
             Mana = MaxMana;
+    }
+
+    internal void RegenerateCombatMana()
+    {
+        if (Mana >= MaxMana) { Mana = MaxMana; ManaRegenRemainder = 0; return; }
+        long hundredths = WarbandStats.IsMage(this) ? Math.Max(300L, (long)MaxMana * 3L) : 100L;
+        hundredths = Math.Max(0L, hundredths + TraitBoosts.ManaRegen * 100L + ManaRegenRemainder);
+        int gain = (int)Math.Min(int.MaxValue, hundredths / 100L);
+        ManaRegenRemainder = (int)(hundredths % 100L);
+        RestoreMana(gain);
+        if (Mana >= MaxMana) ManaRegenRemainder = 0;
+    }
+
+    // The game displays whole HP, but keeps sub-HP damage on the target for later hits.
+    internal int ResolveFractionalHit(double damage)
+    {
+        const long scale = 1000000;
+        long parts = (long)Math.Round(Math.Max(1.0, Math.Min(int.MaxValue, damage)) * scale, MidpointRounding.AwayFromZero);
+        parts += Math.Max(0, Math.Min((int)scale - 1, DamageRemainderMillionths));
+        DamageRemainderMillionths = (int)(parts % scale);
+        return (int)Math.Min(int.MaxValue, parts / scale);
     }
 
     internal bool SpendStam(int amount)
@@ -993,7 +1070,7 @@ public class Unit
     private void Reincarnate(Reincarnator reinc)
     {
         Unit Unit = reinc.PastLife;
-        Name = Unit.Name;
+        CopyNameFrom(Unit);
         experience = Unit.Experience;
         foreach (Traits trait in Unit.PermanentTraits)
         {
@@ -1229,11 +1306,11 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
 
         if (race >= (Race)100)
         {
-            Name = State.NameGen.GetMonsterName(isMale, race);
+            SetName(State.NameGen.GetMonsterName(isMale, race));
         }
         else
         {
-            Name = State.NameGen.GetName(isMale, race);
+            SetName(State.NameGen.GetName(isMale, race));
         }
 
 
@@ -1309,11 +1386,11 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
 
         if (race >= (Race)100)
         {
-            Name = State.NameGen.GetMonsterName(isMale, race);
+            SetName(State.NameGen.GetMonsterName(isMale, race));
         }
         else
         {
-            Name = State.NameGen.GetName(isMale, race);
+            SetName(State.NameGen.GetName(isMale, race));
         }
 
         if (skipTraits == false)
@@ -2413,6 +2490,11 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
                 Tags.Remove(trait);
             }
         }
+        // Specialties are innate: rebuilding the trait list cannot remove them.
+        if (Type == UnitType.Leader) Tags.Add(Traits.VersatileLeader);
+        else if (SpeciesPolicy.IsCurated(Race) && SpeciesPolicy.GetKind(Race) == SpeciesKind.Sapient &&
+            WarbandStats.Canonical(SpeciesSettings.GetExisting(Race)?.FavoredStat ?? Stat.None) == Stat.Strength)
+            Tags.Add(Traits.Warrior);
         if (!State.TutorialMode)
             RandomizeTraits();
          Tags = Tags.Distinct().ToList();
@@ -2597,9 +2679,10 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
 
     public void GeneralStatIncrease(int amount)
     {
+        int oldMaximum = MaxHealth;
         EnsureFourStats();
         foreach (var stat in WarbandStats.Active) Stats[(int)stat] += amount;
-        Health += 3 * amount;
+        Health += MaxHealth - oldMaximum;
     }
     public void RandomStatIncrease(int amount)
     { ModifyStat(WarbandStats.Active[State.Rand.Next(WarbandStats.Active.Length)], amount); }
@@ -2773,14 +2856,21 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         var ranges = SpeciesSettings.GetRaceStats(Race) ?? new RaceStats();
         ranges.Consolidate();
         Stats = new int[(int)Stat.None];
-        Stats[(int)Stat.Strength] = ranges.Strength.Minimum + State.Rand.Next(ranges.Strength.Roll);
-        Stats[(int)Stat.Agility] = ranges.Agility.Minimum + State.Rand.Next(ranges.Agility.Roll);
-        Stats[(int)Stat.Intelligence] = ranges.Mind.Minimum + State.Rand.Next(ranges.Mind.Roll);
-        Stats[(int)Stat.Voracity] = ranges.Voracity.Minimum + State.Rand.Next(ranges.Voracity.Roll);
+        Stats[(int)Stat.Strength] = BellCurveStat(ranges.Strength.Minimum, ranges.Strength.Roll);
+        Stats[(int)Stat.Agility] = BellCurveStat(ranges.Agility.Minimum, ranges.Agility.Roll);
+        Stats[(int)Stat.Intelligence] = BellCurveStat(ranges.Mind.Minimum, ranges.Mind.Roll);
+        Stats[(int)Stat.Voracity] = BellCurveStat(ranges.Voracity.Minimum, ranges.Voracity.Roll);
         FourStatVersion = 1;
         if (Items != null)
             foreach (var item in Items.OfType<Accessory>())
                 Stats[(int)WarbandStats.Canonical((Stat)item.ChangedStat)] += item.StatBonus;
+    }
+
+    // Three independent draws favor the center without excluding the configured extremes.
+    static int BellCurveStat(int minimum, int roll)
+    {
+        int count = Math.Max(1, roll);
+        return minimum + (State.Rand.Next(count) + State.Rand.Next(count) + State.Rand.Next(count) + 1) / 3;
     }
 
     public Weapon GetBestMelee()
@@ -3086,7 +3176,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         {
             shape.SetGenderRandomizeName(race,GetGender());
         }
-        shape.Name = Name;
+        shape.CopyNameFrom(this);
         shape.InnateSpells.AddRange(InnateSpells);
         hiddenFixedSide = false;
         shape._fixedSide = ShifterShapes[0]._fixedSide;
@@ -3403,7 +3493,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         ClearAllTraits();
         PermanentTraits.Clear();
         RemovedTraits.Clear();
-        Name = unit.Name;
+        CopyNameFrom(unit);
 
         Tags = new List<Traits>(unit.Tags);
         PermanentTraits = new List<Traits>(unit.PermanentTraits);
@@ -3460,7 +3550,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
     {
         Race = unit.Race;
         SpeciesBalance = BalanceAuthoring.Copy(unit.SpeciesBalance);
-        Name = unit.Name;
+        CopyNameFrom(unit);
         level = unit.level;
         unit.EnsureFourStats();
         Stats = (int[])unit.Stats.Clone();

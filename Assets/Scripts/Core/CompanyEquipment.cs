@@ -1,4 +1,6 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-20: Set company bows and Spitter Slug attacks to range four, including saved gear.
+// 2026-11-20: Preserve fractional damage through armor and damage previews.
 // 2026-11-09: Tier company spellbooks by actual spell power and rotate a small town selection on payday.
 // 2026-11-09: Retire Trance from the company spellbook shop (spell review).
 // 2026-11-08: Use generic tiered weapon names and assign heavy art to the strongest half of each active weapon class.
@@ -56,7 +58,7 @@ internal static class CompanyEquipment
         yield return Armor("armor.arms", "Bracers", CompanySlot.Arms, 14, Stat.Strength, 2, 1);
         yield return Armor("accessory.charm", "Insight charm", CompanySlot.Accessory, 60, Stat.Intelligence, 1);
         yield return new Definition { Id = "natural.slug", Name = "Slug slime", Slot = CompanySlot.Ranged, EnemyOnly = true, Graphic = -1,
-            Create = () => new Weapon("Slug slime", "Weak natural ranged attack", 0, -1, 2, 5, 1, true) };
+            Create = () => new Weapon("Slug slime", "Weak natural ranged attack", 0, -1, 2, 4, 1, true) };
         yield return Book("spell.bolt", "Power Bolt", SpellTypes.PowerBolt, 30, CompanySpellCategory.Damage);
         yield return Book("spell.fireball", "Fireball", SpellTypes.Fireball, 45, CompanySpellCategory.Damage);
         yield return Book("spell.valor", "Valor", SpellTypes.Valor, 60, CompanySpellCategory.Buff);
@@ -120,6 +122,7 @@ internal static class CompanyEquipment
     internal static ItemRepository Repository { get { return repository ?? (repository = new ItemRepository()); } }
     static Definition Weapon(string id, string name, int cost, bool ranged, int damage, int range, int tier = 1, float accuracy = 1, bool retired = false, int graphic = -1)
     {
+        if (ranged) range = 4;
         var definition = new Definition { Id = id, Name = name, Cost = cost, Tier = tier, Retired = retired,
             Slot = ranged ? CompanySlot.Ranged : CompanySlot.Melee, Graphic = graphic };
         definition.Create = () => new Weapon(definition.Name, "Company weapon", cost, definition.Graphic, damage, range,
@@ -160,7 +163,11 @@ internal static class CompanyEquipment
         if (definition == null) return;
         item.SetCompanyDisplayName(definition.Name);
         var weapon = item as Weapon;
-        if (weapon != null && definition.Graphic >= 0) weapon.SetCompanyGraphic(definition.Graphic);
+        if (weapon != null)
+        {
+            if (definition.Graphic >= 0) weapon.SetCompanyGraphic(definition.Graphic);
+            if (definition.Slot == CompanySlot.Ranged) weapon.SetCompanyRange(4);
+        }
     }
     static Definition Armor(string id, string name, CompanySlot slot, int cost, Stat stat, int bonus, int armorClass = 0, float evasion = 0, int tier = 1)
     { return new Definition { Id = id, Name = name, Cost = cost, Tier = tier, Slot = slot, Protection = slot == CompanySlot.Accessory ? 0 : 1, ArmorClass = armorClass, Evasion = evasion,
@@ -285,6 +292,22 @@ internal static class CompanyEquipment
     {
         int armor = ArmorClass(unit);
         return Math.Max(1, damage - (armor > 0 ? State.Rand.Next(armor + 1) : 0));
+    }
+    internal static double Deflect(Unit unit, double damage)
+    {
+        int armor = ArmorClass(unit);
+        return Math.Max(1.0, damage - (armor > 0 ? State.Rand.Next(armor + 1) : 0));
+    }
+    internal static double ExpectedAfterArmor(double damage, int armor, int barrier = 0)
+    {
+        damage = Math.Max(1.0, damage); armor = Math.Max(0, armor); barrier = Math.Max(0, barrier);
+        if (barrier == 0)
+        {
+            int useful = Math.Min(armor, (int)Math.Floor(damage - 1));
+            return (damage * (useful + 1) - (double)useful * (useful + 1) / 2 + armor - useful) / (armor + 1.0);
+        }
+        int positive = Math.Min(armor + 1, Math.Max(0, (int)Math.Ceiling(damage - barrier)));
+        return ((damage - barrier) * positive - (double)positive * (positive - 1) / 2) / (armor + 1.0);
     }
     // Exact average of max(1, damage - roll), without consuming combat RNG.
     internal static double ExpectedAfterArmor(int damage, int armor, int barrier = 0)

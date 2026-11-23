@@ -1,4 +1,6 @@
 ﻿// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-12: Show only the accumulated-damage status name in tactical inspection.
+// 2026-11-12: Clear invalid tactical inspection state instead of displaying stale units.
 // 2026-11-04: Apply approved injury tiers, base-STR HP, healing ceilings and recovery rules (spec 33).
 // 2026-10-30: Remove the retired Unit Editor hyperlink from unit inspection (spec 02B).
 // 2026-11-01: Label out-of-fight units as downed in character information (spec 10).
@@ -35,12 +37,21 @@ public class InfoPanel
     {
         if (lastActor == null)
             return;
+        if (lastActor.Unit == null || lastActor.Unit.IsDead || lastActor.Fled || lastActor.Hidden)
+        {
+            HidePanel();
+            return;
+        }
         UpdatePanel(lastActor);
     }
 
     internal void HidePanel()
     {
+        lastActor = null;
+        UnitInfoPanel.Unit = null;
+        UnitInfoPanel.Actor = null;
         ClearText();
+        if (UnitInfoPanel.BasicInfo != null) UnitInfoPanel.BasicInfo.text = "";
         UnitInfoPanel.gameObject.SetActive(false);
         UnitInfoPanel.Sprite?.transform.parent.gameObject.SetActive(false);
     }
@@ -52,6 +63,11 @@ public class InfoPanel
         if (actor == null)
         {
             //ClearText();
+            return;
+        }
+        if (actor.Unit == null || actor.Unit.IsDead || actor.Fled || actor.Hidden)
+        {
+            HidePanel();
             return;
         }
         UnitInfoPanel.gameObject.SetActive(true);
@@ -558,7 +574,7 @@ public class InfoPanel
             if (unit.Injuries.Count > 0) sb.AppendLine("Injuries:\n" + string.Join("\n", unit.Injuries.Select(CompanyInjuries.Description).ToArray()));
             StringBuilder sbSecond = new StringBuilder();
             sbSecond.AppendLine("Status:");
-            if (CompanyInjuries.DamageTier(unit) > 0) sbSecond.AppendLine(CompanyInjuries.DamageDescription(unit));
+            if (CompanyInjuries.DamageTier(unit) > 0) sbSecond.AppendLine(CompanyInjuries.DamageName(unit));
             if (unit.HasTrait(Traits.Frenzy) && unit.EnemiesDigestedThisBattle > 0)
                 sbSecond.AppendLine($"Frenzy ({unit.EnemiesDigestedThisBattle})");
             if (unit.HasTrait(Traits.Growth) && unit.BaseScale > 1)

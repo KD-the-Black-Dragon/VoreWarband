@@ -1,146 +1,373 @@
-The first entry after each race is the base army name.  Otherwise there will be a 10% chance that a newly formed army will get one of the unique names below.
-
-Bunnies
-Militia
-Haven Home Army
-Squirmiers
-Fleetfoot Yeobuns
-The Companions
-Spring Militia
-Long-Ear Scouts
-Gullet Hoppers
-Softpad Militia
-Bouncers
-The Indigestables
-Preys Curse Militia
-Carrotburg Veterans
-Soft Pelt Skirmishers
-Burrow Guard
-Meadow Militia
-The Nibblers
-Nether Nuzzlers
-Thumpers
-Velvet Yeobuns
-Tighttum Yeobuns
-Bucktooth Yeobuns
-
-Panthers
-Hunters
-Moonbelly Clan
-Matted-Fur Clan
-Vicious Claw Clan
-Open Mouth Raiders
-Daughters of Gher
-Mist Stalkers
-
-Lizards
-Horde
-The First Spawn
-Temple Guard
-The Umbra Horde
-Peerless Ones
-Shredders
-Storm-Eaters
-Horde of Scales
-Egg Stompers
-Wailing Stomachs
-Big-Belly Bashers
-Sun-Eater
-Mumbling Marauders
-Horde of Wroth
-Horde of Wanting
-Face Rippers
-Digesters of Kem
-Son-Eaters
-
-Sergal
-Warband
-Rainmakers
-Raiders of the Ark
-Goldband Elite
-Veterans of Astra
-
-Equines
-Hussars
-Royal Cataphracts
-The Cavalry
-
-Bats
-Regiment
-The Swarm
-Bloodsuckers
-Virgin Eaters
-
-Bees
-Colony
-Swarm
-The Honeyed Guard
-Royal Grubs
-
-Ants
-Colony
-Army
-Cluster
-
-Sharks
-Frenzy
-Shiver
-Raiding Party
-Devouring Jaws
-
-Deer
-Foresters
-Great Herd
-Guardians of the Woods
-The Trailmakers
-
-Kangaroos
-Travelers
-The Nomads
-From the Outback
-Farsight Scouts
-
-Frogs
-Scouts
-Chiefs Guard
-Priests Guard
-The Fly-eaters
-
-Avians
-Flock
-The Egg-guard
-The Nestwatch
-The Feathered
-
-Mice
-Scurry
-Tied-Tails
-Cheesestealers
-Untrapped
-Dish-ears
-Mazerunner
-Pandimensionals
-
-Lupine
-Class
-Carnivorans
-Canidae Pack
-Predator Rights Party
-
-Gnolls
-Tribe
-Spotted Hunters
-Laughers
-The Giggle
-
-Jackals
-Sandguard
-Tombbuilders
-Nile Marchers
-
-DemiDragons
-Pact
 The Ironclaws
-Unbroken
-Lahvu
+The Iron Vanguard
+The Crimson Company
+The Black Banner
+The Silver Blades
+The Golden Talons
+The Broken Spears
+The Steel Pact
+The Red Shields
+The Ashen Guard
+The Bronze Legion
+The Wandering Blades
+The Grim Company
+The Ironbound
+The Scarlet Standard
+The Gilded Guard
+The Stormwardens
+The Copper Shields
+The Last Regiment
+The Blackened Blades
+The Resolute Few
+The Grey Company
+The Valiant Guard
+The Sable Spears
+The Iron Covenant
+The Bannerless
 
+The Feathered Avengers
+The Fuzzy Marauders
+The Scaled Sentinels
+The Fluffy Legion
+The Ironclaws
+The Ragged Feathers
+The Silverfangs
+The Mighty Whiskers
+The Bristling Brigade
+The Velvet Paws
+The Gilded Beaks
+The Savage Tails
+The Proud Plumage
+The Crooked Horns
+The Armored Snouts
+The Fanged Fellowship
+The Featherstorm
+The Thousand Tails
+The Golden Whiskers
+The Claw and Fang
+The Bristlebacks
+The Talon Company
+The Magnificent Molters
+The Fluff and Fury
+The Wingless Wonders
+
+The Unconquerable
+The Eternal Champions
+The Supreme Vanguard
+The Invincible Order
+The Glorious Few
+The Chosen Champions
+The Grand Conquerors
+The Unquestionable Heroes
+The Perfect Warriors
+The Indomitable
+The Magnificent Seven
+The Unrivaled
+The Ever-Victorious
+The Peerless Company
+The Legendary Legion
+The Grand Defenders
+The Sovereign Blades
+The Immortal Guard
+The Triumphant Host
+The Exalted Company
+The Unbreakable
+The Supreme Talons
+The Crowned Champions
+The Unmatched
+The Ubersreik Five
+
+The Mostly Competent
+The Almost Heroes
+The Second Choices
+The Last Resorts
+The Barely Prepared
+The Questionable Few
+The Accidental Champions
+The Unpaid Interns
+The Misguided
+The Unlucky Company
+The Wrong Turn
+The Unqualified
+The Reluctant Heroes
+The Improvised Brigade
+The Unfortunate Few
+The Dubious Defenders
+The Haphazard Heroes
+The Slightly Dangerous
+The Mildly Threatening
+The Poorly Equipped
+The Lost Cause
+The Unreliable
+The Third-Best Company
+The Temporary Heroes
+The Adequate Adventurers
+
+The Hungry Horde
+The Bottomless Bellies
+The Ravenous Company
+The Second Helpings
+The Great Devourers
+The Empty Stomachs
+The Voracious Vanguard
+The Dinner Brigade
+The Gulping Guard
+The Hungry Few
+The Unfinished Meals
+The Insatiables
+The Feastmakers
+The Snack Attack
+The Gluttonous Guard
+The Iron Stomachs
+The Never Satisfied
+The Walking Buffet
+The Midnight Snackers
+The Hungry Heroes
+The Bottomless Brigade
+The Devouring Talons
+The Supper Club
+The Meal Deal
+The Well Fed
+
+The Black Talons
+The Dread Company
+The Shadowfangs
+The Crimson Maw
+The Iron Predators
+The Nightclaws
+The Bloodmoon Guard
+The Hollow Fangs
+The Darkened Banner
+The Stormfangs
+The Obsidian Claws
+The Blackened Talons
+The Silent Hunters
+The Grim Talons
+The Ashen Predators
+The Midnight Marauders
+The Shadow Company
+The Red Maw
+The Dusk Reavers
+The Dreadfangs
+The Nightfall Guard
+The Iron Jaws
+The Blackened Horns
+The Gloomwardens
+The Savage Covenant
+
+The Fluffy Bunnies
+The Happy Campers
+The Sunshine Brigade
+The Cuddle Company
+The Dandelion Defenders
+The Friendly Faces
+The Rainbow Warriors
+The Merry Mercenaries
+The Dancing Badgers
+The Polite Predators
+The Smiling Snouts
+The Jolly Talons
+The Puddle Jumpers
+The Biscuit Brigade
+The Wiggly Whiskers
+The Cheerful Chompers
+The Pleasant Company
+The Buttercup Battalion
+The Fuzzy Friends
+The Honorable Nibblers
+The Flapping Fools
+The Snuggle Squad
+The Mighty Muffins
+
+Feathered Fury
+Beak Brigade
+Talon Terrors
+Mighty Mallards
+Vengeful Vultures
+Goose Guard
+Honorable Herons
+Raven Regiment
+Eagle Empire
+Falcon Fury
+Owl Order
+Duck Dynasty
+Sparrow Supremacy
+Pigeon Patrol
+Crow Company
+Magpie Marauders
+Peacock Pride
+Turkey Terrors
+Ostrich Offensive
+Pelican Platoon
+Chicken Champions
+Quail Cavalry
+Condor Command
+Parrot Pirates
+Flamingo Fighters
+Cardinal Crusaders
+Albatross Armada
+Kestrel Knights
+Bluejay Battalion
+Puffin Punishers
+Badger Battalion
+Raccoon Raiders
+Wolfpack Warriors
+Foxfire Fighters
+Otter Offensive
+Ferret Fury
+Weasel Warriors
+Squirrel Squadron
+Rabbit Regiment
+Hare Havoc
+Mouse Militia
+Rat Raiders
+Hyena Heroes
+Jackal Justice
+Lion Legion
+Tiger Talons
+Panther Patrol
+Boar Battalion
+Porcupine Punishers
+Hedgehog Heroes
+Beaver Battalion
+Wombat Warriors
+Mole Marauders
+Shrew Shocktroops
+Skunk Squadron
+Possum Platoon
+Marmot Militia
+Stoat Stormtroopers
+Mongoose Mercenaries
+Scaled Supremacy
+Crocodile Command
+Alligator Avengers
+Lizard Legion
+Serpent Squadron
+Cobra Company
+Viper Vanguard
+Python Patrol
+Anaconda Armada
+Gecko Guard
+Iguana Infantry
+Chameleon Champions
+Monitor Marauders
+Komodo Knights
+Turtle Terrors
+Tortoise Titans
+Salamander Sentinels
+Newt Knights
+Frog Fighters
+Toad Troopers
+Dragon Dragoons
+Wyvern Warriors
+Basilisk Battalion
+Rattlesnake Regiment
+Garter Snake Guard
+Axolotl Avengers
+Skink Skirmishers
+Gila Monster Guard
+Terrapin Tacticians
+Horned Lizard Heroes
+Beetle Brigade
+Mantis Marauders
+Scorpion Squadron
+Spider Sentinels
+Ant Armada
+Wasp Warriors
+Hornet Heroes
+Centipede Company
+Millipede Militia
+Tarantula Terrors
+Dragonfly Dragoons
+Moth Marauders
+Butterfly Battalion
+Cricket Crusaders
+Grasshopper Guard
+Locust Legion
+Firefly Fighters
+Cicada Command
+Weevil Warriors
+Stag Beetle Squadron
+Magnificent Tailfeathers
+Glorious Whiskers
+Proudly Pointed Ears
+Unbreakable Beaks
+Impeccable Plumage
+Fearsome Fluff
+Irresistible Snoots
+Mighty Muzzles
+Unruly Tail Tufts
+Flawless Feathers
+Terrifying Toe Beans
+Ferocious Fluffballs
+Invincible Incisors
+Distinguished Dewclaws
+Glorious Gizzards
+Magnificent Mandibles
+Formidable Fangs
+Spectacular Snouts
+Noble Nostrils
+Impressive Antlers
+Unmatched Underbites
+Fearless Featherdusters
+Exquisite Ear Tufts
+Majestic Manes
+Tremendous Tusks
+Unyielding Underbellies
+Proud Pawpads
+Immaculate Scales
+Splendid Spines
+Triumphant Tailtips
+Sons of the Badger
+Daughters of the Raven
+Order of the Golden Goose
+Brotherhood of the Boar
+Fellowship of the Ferret
+Company of the Crimson Fox
+Knights of the Silver Otter
+Guardians of the Great Toad
+Champions of the Common Pigeon
+Defenders of the Noble Skunk
+Heirs of the Ancient Weasel
+Children of the Crocodile
+Order of the Sacred Salamander
+Banner of the Black Vulture
+Claws of the Mountain Lion
+Wings of the Wandering Albatross
+Fangs of the Timber Wolf
+Whiskers of the White Rabbit
+Talons of the Red-Tailed Hawk
+Pride of the Golden Lion
+Scales of the Emerald Dragon
+Horns of the Stubborn Ram
+Beaks of the Imperial Penguin
+Tails of the Nine Foxes
+Badgers Without Borders
+Ducks of Destiny
+Tactical Turtles
+Extremely Dangerous Hamsters
+Very Angry Geese
+Professional Pigeons
+Combat Capybaras
+Highly Trained Hedgehogs
+Unreasonably Aggressive Otters
+Elite Earthworms
+Strategic Squirrels
+Armored Armadillos
+Suspiciously Large Chickens
+Militant Mallards
+Certified Crocodiles
+Combat-Ready Chinchillas
+Ferrets of Fortune
+Pugnacious Puffins
+Belligerent Beavers
+Unstoppable Wombats
+Badgers of Questionable Character
+Mercenary Meerkats
+Ruthless Rabbits
+Fierce Little Finches
+Snakes With Swords
+Wolves With Wages
+Otters Under Contract
+Geese for Hire
+Hamsters of Havoc

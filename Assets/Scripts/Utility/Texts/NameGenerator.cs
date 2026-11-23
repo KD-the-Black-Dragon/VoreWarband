@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-11: Load the flat shared company-name list and provide independent random picks.
 // 2026-10-30: Retire rejected-species name imports and exclusive pools; preserve generic names (spec 03B2).
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
 using System;
@@ -49,6 +50,8 @@ public class NameGenerator
     Dictionary<Race, List<string>> ArmyNames;
 
     Dictionary<Race, string> ArmyNameDefault;
+    List<string> companyNameCandidates;
+    readonly Random companyNameRandom = new Random();
 
     public NameGenerator()
     {
@@ -626,10 +629,14 @@ public class NameGenerator
 
         ArmyNames = new Dictionary<Race, List<string>>();
         ArmyNameDefault = new Dictionary<Race, string>();
+        companyNameCandidates = new List<string>();
 
         if (File.Exists($"{State.NameFileDirectory}armyNames.txt"))
         {
             var logFile = File.ReadAllLines($"{State.NameFileDirectory}armyNames.txt", encoding);
+            companyNameCandidates.AddRange(logFile
+                .Where(entry => !string.IsNullOrWhiteSpace(entry))
+                .Select(entry => entry.Trim()));
             bool expectingdefault = false;
             Race currentRace = Race.none;
             foreach (string entry in logFile)
@@ -693,6 +700,13 @@ public class NameGenerator
             }
         }
 
+    }
+
+    public string GetRandomCompanyName()
+    {
+        if (companyNameCandidates == null || companyNameCandidates.Count == 0)
+            return "";
+        return companyNameCandidates[companyNameRandom.Next(companyNameCandidates.Count)];
     }
 
     public string GetArmyName(Race race, Village village)

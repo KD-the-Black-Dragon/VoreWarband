@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-12: Record current town treatment details in Help.
 // 2026-11-08: Explain the eight-member campaign battle deployment limit (balance follow-up item 2).
 // 2026-11-08: Update equipment guidance for renamed armor and tiered weapon progression.
 // 2026-11-05: Describe upkeep-first payday, insolvency and prospective wage changes (spec 38 phase B).
@@ -146,7 +147,7 @@ Each campaign day begins recovery with a 5% complication chance for Moderate Dam
 
 Every calendar day advances injury recovery by one day, whether traveling or resting. Daily HP recovery is 10% normally, 20% while resting in the field, 30% while resting in town (rounded up, before Sluggish Recovery). Surviving contract targets recover 10% daily. Mana recovers 60% daily. Healthy members can spar at their lasting healing ceiling with no recovering injuries.
 
-Town treatment costs gold per injured member, shortens untreated temporary injuries and lowers their complication risk. At least one recovery day remains. Treatment does not instantly refill HP. Inspect Company > Manage > Injuries / recovery for current penalties and recovery.";
+Town treatment costs 10 gold per injured member, shortens each untreated temporary injury by 2 days and lowers its complication risk. Each injury can be treated once, and at least one recovery day remains. Treatment does not instantly refill HP or cure old injuries. Inspect Company > Manage > Injuries / recovery for current penalties and recovery.";
 
     public static string Diplomacy = @"Contracts and reputation
 

@@ -1,4 +1,6 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-13: Prepare the empty save browser at startup without reading save files.
+// 2026-11-13: Keep save-selection controls stable and outline the selected entry.
 // 2026-11-06: Load summary catalogs in the background and reuse them while paging/hovering.
 // 2026-11-05: Ellipsize long save-list captions while preserving full preview details (spec 38 phase C).
 // 2026-11-03: Unified named Save/Load browser, progress previews, confirmations and Ironman controls (spec 19).
@@ -19,14 +21,25 @@ internal sealed class CompanySaveMenu : MonoBehaviour
     CompanyCampaignView view;
     List<CompanySaveSlots.Entry> entries;
     CompanySaveSlots.Entry selected;
+    readonly Dictionary<string, GameObject> selectionFrames = new Dictionary<string, GameObject>();
     Text preview, status;
     InputField nameField;
     string saveName = "Manual save";
-    bool returnToMenu, confirming;
+    bool returnToMenu, confirming, preparedEmpty;
     int page;
     Task<List<CompanySaveSlots.Entry>> catalog;
     Task<string> saving;
     string catalogError;
+    internal static void Prepare(CompanyCampaignView owner)
+    {
+        if (instance != null) return;
+        instance = State.GameManager.gameObject.AddComponent<CompanySaveMenu>();
+        instance.view = owner;
+        instance.entries = new List<CompanySaveSlots.Entry>();
+        instance.Render();
+        instance.window.SetActive(false);
+        instance.preparedEmpty = true;
+    }
     internal static void Show(CompanyCampaignView owner)
     {
         if (instance == null) instance = State.GameManager.gameObject.AddComponent<CompanySaveMenu>();
@@ -61,7 +74,17 @@ internal sealed class CompanySaveMenu : MonoBehaviour
         string directory = CompanyCampaignSave.DefaultDirectory;
         entries = new List<CompanySaveSlots.Entry>(); catalogError = null;
         catalog = Task.Run(() => CompanySaveSlots.List(directory));
-        Render();
+        if (preparedEmpty && Current == null && saving == null)
+        {
+            preparedEmpty = false;
+            window.SetActive(true);
+            status.text = "Reading saved games…";
+        }
+        else
+        {
+            preparedEmpty = false;
+            Render();
+        }
     }
     void Render()
     {
@@ -79,6 +102,7 @@ internal sealed class CompanySaveMenu : MonoBehaviour
         }
         window.SetActive(true);
         foreach (Transform child in panel.transform) { child.gameObject.SetActive(false); Destroy(child.gameObject); }
+        selectionFrames.Clear();
         if (selected != null) selected = entries.FirstOrDefault(e => e.Path == selected.Path);
         if (selected == null) selected = entries.FirstOrDefault();
         page = Mathf.Clamp(page, 0, Math.Max(0, (entries.Count - 1) / 8));
@@ -91,8 +115,17 @@ internal sealed class CompanySaveMenu : MonoBehaviour
             var entry = entries[i];
             string leader = entry.Summary.Leader;
             var button = Button(entry.Name + " — " + leader + " — Day " + entry.Summary.Day + (entry.Summary.Kind == 3 ? "" : " [Autosave]"), 24, 122 + (i % 8) * 48, 620, 42, () =>
-            { selected = entry; if (entry.Summary.Kind == 3) saveName = entry.Name; Render(); });
+            { SelectEntry(entry); });
             FitSaveCaption(button);
+            var frame = UITheme.Node("Selected save", button.transform);
+            UITheme.Stretch(frame.GetComponent<RectTransform>());
+            var gold = new Color32(255, 215, 70, 255);
+            SelectionEdge(frame.transform, 0, 0, 620, 2, gold);
+            SelectionEdge(frame.transform, 0, 40, 620, 2, gold);
+            SelectionEdge(frame.transform, 0, 2, 2, 38, gold);
+            SelectionEdge(frame.transform, 618, 2, 2, 38, gold);
+            frame.SetActive(selected != null && selected.Path == entry.Path);
+            selectionFrames[entry.Path] = frame;
             var trigger = button.gameObject.AddComponent<EventTrigger>();
             var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
             enter.callback.AddListener(_ => preview.text = entry.Name + "\n\n" + entry.Details); trigger.triggers.Add(enter);
@@ -121,14 +154,32 @@ internal sealed class CompanySaveMenu : MonoBehaviour
             else { selected = null; BeginCatalog(); }
         }), selected != null);
         Label("Save name", 24, 566, 420, 25, 16);
-        var go = UITheme.Node("Save name", panel.transform); UITheme.Place(go.GetComponent<RectTransform>(), 24, 596, 420, 38);
+        var go = UITheme.Node("Save name", panel.transform); go.SetActive(false); UITheme.Place(go.GetComponent<RectTransform>(), 24, 596, 420, 38);
         UITheme.Surface(go, UITheme.Control, true); nameField = go.AddComponent<InputField>();
         nameField.textComponent = UITheme.Label(go.transform, "", 8, 2, 404, 34, 18);
         nameField.text = saveName; nameField.characterLimit = 64; nameField.interactable = CanSave;
         nameField.onValueChanged.AddListener(value => saveName = value);
+        go.SetActive(true);
         Button("Save", 464, 596, 180, 38, Save, CanSave && saving == null);
         Button("Close", 896, 596, 200, 38, () => Close(true));
         status = Label(saving != null ? "Saving…" : catalog != null ? "Reading saved games…" : catalogError != null ? catalogError : entries.Count == 0 ? "No saved games yet." : "Select a save or hover over it to view company progress.", 24, 650, 1072, 36, 16);
+    }
+    void SelectEntry(CompanySaveSlots.Entry entry)
+    {
+        selected = entry;
+        foreach (var frame in selectionFrames) frame.Value.SetActive(frame.Key == entry.Path);
+        if (entry.Summary.Kind == 3)
+        {
+            saveName = entry.Name;
+            if (nameField != null) nameField.text = saveName;
+        }
+        RefreshPreview();
+    }
+    void SelectionEdge(Transform parent, float x, float y, float width, float height, Color color)
+    {
+        var edge = UITheme.Node("Selection border", parent);
+        UITheme.Place(edge.GetComponent<RectTransform>(), x, y, width, height);
+        UITheme.Surface(edge, color).raycastTarget = false;
     }
     void Save()
     {
@@ -163,10 +214,10 @@ internal sealed class CompanySaveMenu : MonoBehaviour
     Text Label(string words, float x, float y, float width, float height, int size) { return UITheme.Label(panel.transform, words, x, y, width, height, size); }
     Button Button(string words, float x, float y, float width, float height, Action action, bool enabled = true)
     {
-        var go = UITheme.Node(words, panel.transform); UITheme.Place(go.GetComponent<RectTransform>(), x, y, width, height);
+        var go = UITheme.Node(words, panel.transform); go.SetActive(false); UITheme.Place(go.GetComponent<RectTransform>(), x, y, width, height);
         UITheme.Surface(go, UITheme.Control, true); var button = go.AddComponent<Button>(); UITheme.StyleSelectable(button);
         button.interactable = enabled; button.onClick.AddListener(() => Try(action));
-        var label = UITheme.Label(go.transform, words, 6, 2, width - 12, height - 4, 17); label.alignment = TextAnchor.MiddleCenter; return button;
+        var label = UITheme.Label(go.transform, words, 6, 2, width - 12, height - 4, 17); label.alignment = TextAnchor.MiddleCenter; go.SetActive(true); return button;
     }
     void Try(Action action) { try { action(); } catch (Exception ex) { if (status != null) status.text = ex.Message; else State.GameManager.CreateMessageBox(ex.Message); } }
     void Close(bool restoreMenu)

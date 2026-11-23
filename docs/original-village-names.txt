@@ -1,0 +1,657 @@
+Vore War 4X village names
+
+Extracted from upstream/master Assets/Scripts/Utility/Texts/NameGenerator.cs.
+Grouped by the original code list; names are reproduced as found, including duplicates.
+Some groups belong to species retired from Vore Warband.
+
+Cat (16)
+
+Pyramid of Indulgence
+Catro
+Meowixandria
+Feliyum
+Al Bastet
+Catazig
+Pursia
+Palace of Decedance
+Yarnodos
+Meopolis
+Catolomeic Palace
+Catopolis
+Catville
+Nekotown
+Meowscow
+Caturdayton
+
+Dog (15)
+
+The Seat
+Flockgard
+Doggendorf
+Barkburg
+Mongrelheim
+Heel
+Loyalgard
+Shibustein
+Labberdoodle
+Pitgard
+Doberia
+Dogville
+Inutown
+Dogington
+Doghouse
+
+Fox (13)
+
+Vulpeska
+Trickster's Den
+Foxsaw
+Den of Cunning
+Fennecow
+Trickstadov
+Trapper's Den
+Caniska
+Yelpitz
+Valley of Deceit
+Preyland
+Den of the Ruthless
+Den of Gnarling
+
+Youko (7)
+
+Takama-ga-hara
+Yamato-no-shi
+Inari-no-shi
+Zenko-no-machi
+Yakan-no-machi
+Ooji-no-machi
+Onji-no-machi
+
+Wolf (16)
+
+Pax Lupus
+Fort Fang
+Tribe of the Moon
+Camp Claw
+Wolfenburg
+Tooth Tribe
+Pelt Keep
+Lunar Palace
+The Howling Castle
+The Howling Tribe
+Blood Claw Tribe
+The Gurgling Steppe
+House of the Pack
+Gnashing Hill
+Wailing Gut Tribe
+Famine's End
+
+Bunny (7)
+
+Hoppington
+Lopdon
+Bunburg
+Pawdale
+Rabiton
+Watershed
+Cottontail Cove
+
+Bunny (alternate) (8)
+
+The Warren
+Underbrush Shelter
+Tree Hollow
+Hidden Haven
+Sanctuary
+Bunny Burrow
+Felt Burrow
+Carrot Burrow
+
+Lizard (12)
+
+Lizotetca
+Reptula
+Lair of Bone
+Chalscale
+Komodoalco
+Lair of Venom
+Vale of Broken Teeth
+Crocotula
+Iguatepec
+Lair of the Beast
+Cult of the Wyrm
+Dragon Tongue
+
+Slime (7)
+
+The Nucleus
+Gootopia
+Slimesville
+Ectopolis
+Blobsburg
+Petri Town
+Splaton
+
+Scylla (12)
+
+City of the Conch
+Lost City of Vorantis
+The Trident
+Seafoama
+The Tidepool
+Clamonia
+Baiae
+Olous
+Heracleion
+Pavlopetri
+Ravenser
+Atlit Yum
+
+Harpy (14)
+
+The Erinyes
+Strophades
+Skycliffe Roost
+City of Hargos
+Mount Zephyr
+Oracle of Arphi
+Talontium
+Feathesus
+Nestoli
+Papida
+Mount Hesiod
+Cult of Aeneid
+Cave of Argo
+Cave of Orcus
+
+Imp (8)
+
+Demongate
+Cinderpool
+Ashburn
+Hellbreath
+Stygia
+Blackden
+Gehenna
+Funtown
+
+Human (11)
+
+Bastion
+Bulwark
+The Iron Stronghold
+Forlorn Citadel
+Fort Dauntless
+Homestead
+The Partition
+Gold Hand Redoubt
+Fort Hera
+Boldenholm
+Grace
+
+Crypter (15)
+
+The Eternal Palace
+Citadel of Divine Purpose
+Citadel of Syn
+Ur-Babel Arisen
+Citadel of Talmund
+Gullet of Shem
+Crucible of Consumption
+Devouring Catalyst
+Tongue of Shem
+Crypt of the Undying Queen
+Crypt of Testament
+Tomb of Doubt
+Tomb of Syn
+Ruins of Ur-Babel
+Tomb of Talmund
+
+Lamia (9)
+
+City of Brass
+Sthenopoli
+Poena
+Fields of Elysium
+Cult of Bronze
+Lair of Gorgon
+Echidnadon
+Nagapolis
+Fountain of Woe
+
+Kangaroo (9)
+
+Roostadt
+Pouchbottom
+Over'under
+Red-dust
+Sidney
+Marsupia
+Ayer
+Guardia
+Uluroo
+
+Taurus (7)
+
+Minos
+Fourbelly
+Beefsburg
+Udderlife
+Rangeton
+Salisbury
+Cuddington
+
+Crux (5)
+
+The Gate
+Facility 789
+Ingenuity
+Cruxus
+Facility Ornd
+
+Equines (5)
+
+Cataphracta
+Equus
+The Ranch
+Haciendo
+Alfarsan
+
+Sergal (12)
+
+Glorious City of Eltus
+Gold Ring
+Astna
+Tesae
+Col Hazma
+Adzma
+Nihazama
+Lon Sodd
+Reono
+Etai
+Magoe
+Salt Outpost
+
+Bee (13)
+
+Queen's Hive
+Honeycomb
+Buzzytown
+Golden Orchard
+Waxville
+Bumblebee Grove
+Beepolis
+Maya's Meadow
+Sweet Pollen
+Black Swarm
+Royal Jelly
+Workers Hive
+Apiarist Respite
+
+Drider (12)
+
+Arachnos
+Weaverville
+Silkroad
+Tarantulos
+Shelob's Lair
+Araneae
+Webbington
+Dark Caves
+Flytrap
+Net town
+Aragog Forest
+Spiderverse
+
+Alraune (12)
+
+Yggdrasill
+Evergarden
+Rosewood
+Apple Grove
+Gracefields
+Edenia
+Ivydale
+Magnolia
+Cedarville
+Fiore
+Trees of Valinor
+Green Haven
+
+Bat (10)
+
+Dark Grotto
+Black Hollow
+Nightpoint
+Echoing Cavern
+Gotham
+Batville
+Crystal Cave
+Deep Den
+Sylvania
+Strygos
+
+Panther (13)
+
+Panthera
+Wakana
+Therishi
+Vogoma
+Kwa-Duka
+Hlobava
+Plundi
+Pumatra
+Khangela
+Qweni-Sho
+Sitting Belly
+Endless Feast
+Gurgling Tents
+
+Merfolk (15)
+
+Neo Atlantis
+Rapture
+Templemer
+Reefsong
+Numenor
+Thalassa
+Amphitrite
+Triton
+Nautica
+Poseidonia
+Neptunia
+Ulthuan
+Nereidia
+Pontus
+Eurybia
+
+Avian (16)
+
+Phoenix Nest
+Thunderbird City
+Swallow Falls
+Dovechester
+Garuda Rapids
+Duck Pond
+Cockatricefields
+Horus Springs
+Rocville
+Thothland
+Fort Aethon
+Siren Song
+Tengu Hills
+Strixport
+Eagleburg
+Flamingo Bay
+
+Ant (14)
+
+Queen's Mound
+Formicia
+Antville
+Red Hill
+Leafcutter Heap
+Sugar Farm
+Paraponera City
+Myrmidon Point
+Bivouac Nest
+Fire Ant Fort
+Larvaburg
+Needlefields
+Flik's Town
+Lasius Rock
+
+Frog (17)
+
+Frogpolis
+Buzzing Bog
+Lily Pond
+Evermire
+Green Lake
+Toadburg
+Muddy Pool
+Flycatcher Swamp
+Tadpole City
+Misty Tarn
+Froppyville
+Willow Wetlands
+Loch Bufo
+Murky Puddle
+Soggy Marsh
+Backwater Borough
+Sawgrass Slough
+
+Shark (20)
+
+Port Royal
+Tortuga
+New Providence
+Black Pearl
+Barbary Coast
+Isla De Muerta
+Barataria Bay
+Porto Farina
+Shipwreck Cove
+Dreaded Stronghold
+Jolly Roger
+Clew Bay
+Whydah
+Stormfort
+Kraken Keep
+Devil's Maw
+Sunken Trove
+Privateer's Lagoon
+Wanderer's Hideout
+Blackened Den
+
+Deer (20)
+
+Artemis Woods
+The Golden Stag
+Elkfurt
+Hoovechester
+Buckville
+The White Doe
+Cernunnos
+Dappled Hide
+Ceryneia
+Hindburg
+Peryton
+Antlertown
+Swiftbrook
+Red Hart
+Eikthyrnir
+Actaeon
+Darbywood
+Rohit
+Furfur
+Achlis
+
+Aabayx (30)
+
+Temple of Twenty
+Chapchapksyr
+Book place.
+Aptnaxksyr
+Apnax's place
+Tmpl
+Origin.
+Ninksyr
+Meeting place.
+Kanayt aaz Sgl
+Tree of Sgl
+Sgl's Tree
+P'pl Snsn
+Black Mud
+Akaryocyte
+haunted grass
+Temple of Kyes
+Lkrtr Axax
+Fort Axax
+Axax's Fort
+Lkrtr Dfndr
+Fort Silver
+Lkrtr Yef Sxltl
+Fort Yef Sxltl
+Yef Sxltl's Fort
+Lkrtr Bnsa
+Fort Bnsa
+Bnsa's Fort
+Lkrtr Kchk
+Fort Fire
+
+Mice (17)
+
+Goldhollow
+Nibblewood
+Mousetail Meadow
+Squeakridge
+Cheesemere
+Furrowfield
+Silverwhisker
+Squeakstone
+Wheatenwood
+Thimbleholt
+Mousenook
+Cheddarcliff
+Cottagecreek
+Blueburrow
+Swisswood
+Rustle Warren
+Tanglewood
+
+Matron's Minions (10)
+
+Matron's Rest
+Giant's Pass
+Her Tranquility
+Aged Gate
+Fateland
+Grave of All
+Dragon's Lounge
+Beaten Path
+Lair of the Lady
+Ancestor's Pit
+
+Mainland Elves (5)
+
+Glassleaf vale
+Silveren
+Gold Glade
+Greenfalls
+Vanaheim
+
+Bear (6)
+
+Ursa-major
+Honeycomb
+Necessity
+Bjornsburg
+Hyperborea
+Glaesisvellir
+
+Umbreon (11)
+
+Revolution's Might
+Freedom Restored
+Fort Cresent
+Liberty Regained
+Democracy
+Merciful Hammer
+Justice For All
+The Downtown
+New New Eevia
+Duskville
+Shadowwall
+
+Lupine (10)
+
+Denko
+Zebooth
+District 0
+The Black Market
+Fang City
+Direfort
+Howlburg
+Bitetown
+The Pack
+Moonlight
+
+Jackal (14)
+
+The Shard
+Heliopolis
+First Oasis
+Ancient's Tomb
+Sandhaven
+Sandstone
+City of Gold
+The Grand Pyramid
+Judgement
+Golden Sands
+River's Edge
+Whispering Oasis
+Pillars of Gold
+Sunken Citadel
+
+Gnoll (12)
+
+Meetin' Rock
+Huntin' Grounds
+Shalanzi
+Balaizi's Claim
+Corpsefeast
+Hyeeni's Cut
+Zefzi
+Breakbone Village
+The Boneyard
+Good Pickin's
+Oti' Koetzi
+Dark Place
+
+Ghost (16)
+
+Terminalia
+The Grave
+Endless Haunt
+Mortuary
+Maze of Souls
+Graystone
+Lake Lebarge
+Endlings Rest
+Elder Burial
+Headstone
+Sematary
+Extinction
+Arlington
+Eternal Bed
+The Tomb
+Spectroplasm
+
+Draconians (11)
+
+Drakinia
+Nogard
+Stonescale
+Flamewesk
+Escale
+Sahrot Sahsun
+Vedviing
+Drakinheim
+Kapceasiin
+Drunyol
+Whetstane
+
+Yordle (11)
+
+Anbandle
+Linsily
+Open Creek
+Gnormandle
+Vanazy
+Healthy Wood
+Zalzoca
+Unlandle
+Pretty Bush
+Toylo Amny
+Caztaraz

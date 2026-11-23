@@ -1,4 +1,5 @@
 // Added by this fork for the VoreWar mercenary-company conversion.
+// 2026-11-20: Account for combat specialties, mana capacity and the revised weapon and critical baselines.
 // 2026-11-06: Score new summon, control, healing and area-vore spell options (spec 40C).
 // Added by this fork for the VoreWar mercenary-company conversion.
 // 2026-11-06: Score the actual frozen AP of existing characters (spec 40A).
@@ -53,12 +54,13 @@ internal static class CompanyPower
         double rangedStat=traits.Contains(Traits.BoundWeapon)?intel:agi;
         if(traits.Contains(Traits.SpellBlade)){meleeStat+=intel*.5;rangedStat+=intel*.5;}
         if(traits.Contains(Traits.Finesse)){meleeStat=.8*str+.3*agi;rangedStat=meleeStat;}
-        double m=Math.Max(1,(melee==null?2:melee.Damage)*(60+meleeStat)/60*boosts.Outgoing.MeleeDamage+tier(TierEffect.MeleeDamage));
-        double r=ranged==null?0:Math.Max(1,ranged.Damage*(60+rangedStat)/60*boosts.Outgoing.RangedDamage+tier(TierEffect.RangedDamage));
+        double statScale=WarbandStats.IsAnimal(unit)?60:30;
+        double m=Math.Max(1,(melee==null?2:melee.Damage)*(statScale+meleeStat)/statScale*(WarbandStats.IsAnimal(unit)?1:1.25)*WarbandStats.WeaponSpecialty(unit,false)*boosts.Outgoing.MeleeDamage+tier(TierEffect.MeleeDamage));
+        double r=ranged==null?0:Math.Max(1,ranged.Damage*(statScale+rangedStat)/statScale*WarbandStats.WeaponSpecialty(unit,true)*boosts.Outgoing.RangedDamage+tier(TierEffect.RangedDamage));
         if(traits.Contains(Traits.Feral))m*=3;
         double meleeAim=Math.Max(.05,Math.Min(.95,WeaponAim(melee)+tier(TierEffect.MeleeAccuracy)-boosts.Outgoing.MeleeShift*.10));
         double rangedAim=Math.Max(.05,Math.Min(.95,WeaponAim(ranged)+tier(TierEffect.RangedAccuracy)-boosts.Outgoing.RangedShift*.10));
-        double critical=Math.Max(0,Math.Min(1,Math.Min(.35,.05+intel*.0025)+tier(TierEffect.CriticalChance)));
+        double critical=Math.Max(0,Math.Min(1,.15+tier(TierEffect.CriticalChance)));
         double criticalDamage = Config.CritDamageMod * boosts.Outgoing.CritDamageMult;
         double grazeDamage = Config.GrazeDamageMod * boosts.Outgoing.GrazeDamageMult;
         bool keenEye = traits.Contains(Traits.KeenEye);
@@ -66,11 +68,11 @@ internal static class CompanyPower
         r *= WeaponOutcomeFactor(rangedAim, critical, criticalDamage, grazeDamage, keenEye);
         if(ranged!=null)r+=Math.Min(8,ranged.Range)*.35;
         double weapons=Math.Max(m,r)+Math.Min(m,r)*.25;
-        double maxMana=Math.Max(0,3*unit.GetStatBase(Stat.Intelligence)*boosts.ManaMultiplier+tier(TierEffect.MaxMana)*unit.Level);
+        double maxMana=Math.Max(0,(WarbandStats.IsMage(unit)?4:2)*unit.GetStatBase(Stat.Intelligence)*boosts.ManaMultiplier+tier(TierEffect.MaxMana)*unit.Level);
         var spells=(unit.UseableSpells??new List<Spell>()).Where(s=>!s.IsRetired && s.ManaCost<=maxMana).GroupBy(s=>s.SpellType).Select(g=>g.First()).ToArray();
         double spellAim=Math.Max(.05,Math.Min(.95,.65+tier(TierEffect.MagicAccuracy)-boosts.Outgoing.MagicShift*.10));
         var spellScores=spells.Select(s=>s.SpellType == SpellTypes.CinderField ? (8 + Math.Min(5, intel / 5)) * spellAim : s is DamageSpell?
-            Math.Max(1,(3+intel*.12+Math.Min(4,s.Tier)*2)*boosts.Outgoing.MagicDamage+tier(TierEffect.MagicDamage))*(s.Resistable?spellAim:1)+Math.Min(8,s.Range.Max)*.25+Math.Min(3,s.AreaOfEffect)*2:
+            Math.Max(1,(3+intel*.12+Math.Min(4,s.Tier)*2)*WarbandStats.MagicSpecialty(unit)*boosts.Outgoing.MagicDamage+tier(TierEffect.MagicDamage))*(s.Resistable?spellAim:1)+Math.Min(8,s.Range.Max)*.25+Math.Min(3,s.AreaOfEffect)*2:
             s.SpellType == SpellTypes.Summon ? 10 + Math.Min(4, intel / 5) :
             s.SpellType == SpellTypes.GateMaw ? 12 + Math.Min(5, intel / 5) :
             s.SpellType == SpellTypes.Trance ? 8 + Math.Min(4, intel / 8) :
