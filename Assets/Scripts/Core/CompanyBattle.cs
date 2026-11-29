@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-28: Isolate research battles from campaign saves and records.
 // 2026-11-12: Simplify contract rewards and skip road-encounter summaries while retaining aftermath events.
 // 2026-11-10: Persist and sequence the independent leader-glory Grudge notice after the ordinary post-battle event (spec 40D narrative follow-up).
 // 2026-11-09: Prune boss-contract enemies after result and post-battle event settlement (mission follow-up).
@@ -56,10 +57,13 @@ internal sealed class CompanyBattleSession
     readonly Rand previousRandom;
     readonly UnityEngine.Random.State previousUnityRandom;
     bool finished;
+    internal bool IsResearch { get; private set; }
+    internal string ResearchSummary { get; private set; }
     int autosavedTurn = -1, autosavedSide = -1;
-    internal CompanyBattleSession(CompanyCampaignView view, CompanyCampaign state)
+    internal CompanyBattleSession(CompanyCampaignView view, CompanyCampaign state) : this(view, state, false) { }
+    internal CompanyBattleSession(CompanyCampaignView view, CompanyCampaign state, bool research)
     {
-        this.view = view; this.state = state; previousWorld = State.World; previousRandom = State.Rand;
+        this.view = view; this.state = state; IsResearch = research; previousWorld = State.World; previousRandom = State.Rand;
         previousUnityRandom = UnityEngine.Random.state;
     }
     internal bool LeaderPermanentlyLost
@@ -121,7 +125,7 @@ internal sealed class CompanyBattleSession
     }
     internal void Autosave()
     {
-        if (finished) return;
+        if (finished || IsResearch) return;
         Capture();
         var tactical = state.Battle.Tactical;
         if (!tactical.isAPlayerTurn || (autosavedTurn == tactical.currentTurn && autosavedSide == tactical.activeSide)) return;
@@ -161,6 +165,7 @@ internal sealed class CompanyBattleSession
         if (State.GameManager.TacticalMode.CanSaveCompanyBattle) Autosave();
         finished = true;
         AbandonForLoad();
+        if (IsResearch) ResearchBattleMenu.RestoreConfig();
         view.ReturnToMainMenu();
     }
 
@@ -172,6 +177,21 @@ internal sealed class CompanyBattleSession
     internal void Complete(IList<Actor_Unit> actors, bool stalemate)
     {
         if (finished) return;
+        if (IsResearch)
+        {
+            int companyLost = actors.Count(a => a.Unit.Side == 0 && a.Unit.Digested && state.Battle.DeployedIds.Any(id =>
+                state.Characters.Any(c => c.Id == id && ReferenceEquals(c.Unit, a.Unit))));
+            int enemyLost = actors.Count(a => a.Unit.Side == 1 && (a.Unit.Digested || a.Unit.Downed || a.Fled || a.Unit.IsDead));
+            ResearchSummary = "Test battle complete.\nCompany members digested: " + companyLost + "\nEnemies downed, digested or fled: " + enemyLost + (stalemate ? "\nThe battle ended in a stalemate." : "");
+            var objective = state.Contracts.FirstOrDefault(c => c.Id == state.Battle.ContractId);
+            if (objective != null && objective.Objective == CompanyContractObjective.RoutBoss && !string.IsNullOrEmpty(objective.BossCharacterId))
+            {
+                var boss = state.Characters.FirstOrDefault(c => c.Id == objective.BossCharacterId);
+                bool routed = boss != null && actors.Any(a => ReferenceEquals(a.Unit, boss.Unit) && (a.Unit.Downed || a.Unit.Digested || a.Unit.IsDead || a.Fled));
+                ResearchSummary += "\nBoss routed: " + (routed ? "Yes" : "No");
+            }
+            finished = true; view.QueueBattleReturn(state, this); return;
+        }
         // Reconcile a detached saved graph, then install it atomically. Actors keep the old graph until cleanup.
         var result = CompanySnapshot.Take(state);
         CompanyEconomy.Bind(result);

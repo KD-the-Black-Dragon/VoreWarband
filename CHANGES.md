@@ -3,6 +3,50 @@
 
 This is a concise index of substantive implemented work, not a design or test diary. Plans, design discussions, test output, acceptance and closure notes belong elsewhere and are not repeated here. Dated notices in modified source files provide the exact source-level modification record. Exact paths are named below for important non-commentable project data and assets. GNU GPL version 3 is included in `License.txt`; this summary alone is not a compliance claim.
 
+## 2026-11-28 — Combat pacing
+
+- Add high-VOR research battles in `Assets/Resources/ResearchBattles/round4-1.bytes`, `Assets/Resources/ResearchBattles/round4-2.bytes`, and `Assets/Resources/ResearchBattles/round4-3.bytes` and their `.meta` companions.
+- Extend the developer battle audit to create high-VOR research opponents and measure captures and carrier movement.
+- Coordinate opening movement and prey-carrier protection, prioritize rescuing swallowed allies, and keep allied deployment positions close by walkable routes.
+- Keep non-boss enemy levels within three and tune digestion against prey health with an escalating rate after the grace period.
+- Refresh the test battles with `Assets/Resources/ResearchBattles/round3-1.bytes`, `Assets/Resources/ResearchBattles/round3-2.bytes`, and `Assets/Resources/ResearchBattles/round3-3.bytes` and their `.meta` companions.
+- Shift campaign XP from shared contract rewards toward swallowing and completing digestion, with reduced rewards for prey swallowed at zero HP.
+- Limit Opossum to half health or below, focus AI pounces on ranged and magic targets, increase early-vore odds and higher-level digestion damage, and moderate absorption healing growth.
+- Add refreshed isolated research fixtures `Assets/Resources/ResearchBattles/round2-1.bytes`, `Assets/Resources/ResearchBattles/round2-2.bytes`, and `Assets/Resources/ResearchBattles/round2-3.bytes` and their `.meta` companions.
+- Prevent ranged attacks while engaged, strengthen critical hits and vore attempts against healthier prey, offer leveled animal candidates, and make Ice Blast terrain temporary and traversable.
+- Smooth weapon and health progression, improve direct bolt scaling, and add two grades of graze at all accuracy levels.
+- Add updated battle fixtures in `Assets/Resources/ResearchBattles/pacing1.bytes`, `Assets/Resources/ResearchBattles/pacing2.bytes`, and `Assets/Resources/ResearchBattles/pacing3.bytes` and their `.meta` companions.
+
+## 2026-11-28 — Research battles
+
+- Extend the editor audit with weapon-pacing previews for the isolated battle fixtures.
+- Add isolated, reproducible campaign-battle setups accessible from the main menu, without writing campaign saves or high scores.
+- Add synthetic fixtures `Assets/Resources/ResearchBattles/setup1.bytes`, `Assets/Resources/ResearchBattles/setup2.bytes`, `Assets/Resources/ResearchBattles/setup3.bytes` and their `.meta` companions, plus `Assets/Resources/ResearchBattles.meta` and `Assets/Scripts/Subwindows/ResearchBattleMenu.cs.meta`.
+
+## 2026-11-28 — Trait names
+
+- Display trait names with readable word spacing while retaining their saved identifiers and hover descriptions.
+
+## 2026-11-28 — Official balance balance-20261128-2bbbf3a79b2a4a8a88794dec38e23320 and animal curation
+
+- Updated the shipped animal balance in `Assets/Resources/WarbandBalance/Profiles/balance-20261128-2bbbf3a79b2a4a8a88794dec38e23320.json`, its `.meta` companion, `Assets/Resources/WarbandBalance/active.txt`, and `Assets/Resources/WarbandBalance/NOTICE.txt`.
+- Improve enemy force generation with on-demand level and equipment variants and substitutions between animals and sapients.
+- Curate Spring, Rock and Coral Slugs, Feral Wolves and Mantises, including species-specific natural attacks and Rock Slug opportunity restrictions; allow all enabled animals to be summoned.
+
+## 2026-11-27 — Opening and combat progression
+
+- Extend the editor-only balance audit to compare protection allowances, restored synthetic squads, independently varied enemy force budgets, and experimental adaptive difficulty.
+
+- Shorten and rebalance the introductory contract selection and bring contract locations closer to town.
+- Improve natural voracity growth and generate enemy level-up choices using the company progression rules.
+- Show available level-ups on the map and avoid rewarding unnecessary melee repositioning.
+
+## 2026-11-25 — Campaign playtest fixes
+
+- Keep friendly regurgitation as a fixed rule, add a digestion grace turn, and retain fractional absorption healing.
+- Add Content Settings access to Options and show injury and status details consistently.
+- Continue confirmed map journeys across days and refresh town contracts individually each week, with a smoother early difficulty progression.
+
 ## 2026-11-23 — Scale minimum contract difficulty
 
 - Raise the minimum difficulty of newly offered contracts gradually as campaign time advances.

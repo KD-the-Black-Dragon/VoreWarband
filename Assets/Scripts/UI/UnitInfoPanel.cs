@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Preserve trait hover descriptions for spaced names.
 // 2026-10-30: Remove the hidden Unit Editor click route while retaining ordinary inspection (spec 02B).
 // 2026-11-02: Preserve item hover information for four tactical equipment readouts (spec 16).
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
@@ -111,6 +112,9 @@ public class UnitInfoPanel : MonoBehaviour, IPointerEnterHandler, IPointerExitHa
                 words[i] = HoverBox.textInfo.wordInfo[wordIndex - 2 + i].GetWord();
             }
 
+            Traits hoveredTrait;
+            if (HoverBox == InfoText && HoveringTooltip.TryHoveredTrait(HoverBox, wordIndex, out hoveredTrait) && Unit.GetTraits.Contains(hoveredTrait))
+                words[2] = TraitsMethods.DisplayName(hoveredTrait);
             State.GameManager.HoveringTooltip.UpdateInformation(words, Unit, Actor);
             if (Input.GetMouseButtonDown(0))
             {

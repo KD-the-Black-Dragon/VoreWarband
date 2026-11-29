@@ -1,4 +1,6 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-28: Reduce weapon tier jumps and update saved company weapons.
+// 2026-11-28: Add species-specific natural animal attacks.
 // 2026-11-20: Set company bows and Spitter Slug attacks to range four, including saved gear.
 // 2026-11-20: Preserve fractional damage through armor and damage previews.
 // 2026-11-09: Tier company spellbooks by actual spell power and rotate a small town selection on payday.
@@ -45,13 +47,18 @@ internal static class CompanyEquipment
     {
         AssignWeaponArtFamilies();
     }
+    static Definition NaturalAttack(string id, string name, int damage)
+    {
+        return new Definition { Id = id, Name = name, Slot = CompanySlot.Melee, EnemyOnly = true, Graphic = -1,
+            Create = () => new Weapon(name, "Natural melee attack", 0, -1, damage, 1, 1, false) };
+    }
     static IEnumerable<Definition> BuildCatalog()
     {
         // Stable legacy IDs/stats remain valid for already serialized equipment.
         yield return Weapon("weapon.mace", "Sword", 70, false, 4, 1, 0, graphic: CompanyWeaponArtCatalog.LightMelee);
-        yield return Weapon("weapon.axe", "Sword II", 200, false, 18, 1, 2, retired: true, graphic: CompanyWeaponArtCatalog.HeavyMelee);
+        yield return Weapon("weapon.axe", "Sword II", 200, false, 9, 1, 2, retired: true, graphic: CompanyWeaponArtCatalog.HeavyMelee);
         yield return Weapon("weapon.bow", "Bow", 90, true, 3, 6, 0, graphic: CompanyWeaponArtCatalog.LightRanged);
-        yield return Weapon("weapon.compound", "Bow II", 240, true, 16, 6, 2, graphic: CompanyWeaponArtCatalog.HeavyRanged);
+        yield return Weapon("weapon.compound", "Bow II", 240, true, 8, 6, 2, graphic: CompanyWeaponArtCatalog.HeavyRanged);
         yield return Armor("armor.helmet", "Helmet", CompanySlot.Helmet, 12, Stat.Agility, 2, 1);
         yield return Armor("armor.torso", "Tunic", CompanySlot.Torso, 25, Stat.Strength, 4, 2);
         yield return Armor("armor.legs", "Greaves", CompanySlot.Legs, 18, Stat.Strength, 2, 0, .06f);
@@ -59,6 +66,11 @@ internal static class CompanyEquipment
         yield return Armor("accessory.charm", "Insight charm", CompanySlot.Accessory, 60, Stat.Intelligence, 1);
         yield return new Definition { Id = "natural.slug", Name = "Slug slime", Slot = CompanySlot.Ranged, EnemyOnly = true, Graphic = -1,
             Create = () => new Weapon("Slug slime", "Weak natural ranged attack", 0, -1, 2, 4, 1, true) };
+        yield return NaturalAttack("natural.spring-slug", "Slug Headbash", 3);
+        yield return NaturalAttack("natural.rock-slug", "Slug Body Slam", 5);
+        yield return NaturalAttack("natural.coral-slug", "Slug Stinger", 4);
+        yield return NaturalAttack("natural.wolf", "Wolf Claws", 5);
+        yield return NaturalAttack("natural.mantis", "Mantis Scythes", 6);
         yield return Book("spell.bolt", "Power Bolt", SpellTypes.PowerBolt, 30, CompanySpellCategory.Damage);
         yield return Book("spell.fireball", "Fireball", SpellTypes.Fireball, 45, CompanySpellCategory.Damage);
         yield return Book("spell.valor", "Valor", SpellTypes.Valor, 60, CompanySpellCategory.Buff);
@@ -80,15 +92,15 @@ internal static class CompanyEquipment
         yield return Book("spell.diminishment", "Diminishment", SpellTypes.Diminishment, 650, CompanySpellCategory.Debuff);
         yield return Book("spell.gatemaw", "Gate Maw", SpellTypes.GateMaw, 700, CompanySpellCategory.Other);
         yield return Book("spell.trance", "Trance", SpellTypes.Trance, 360, CompanySpellCategory.Debuff, retired: true);
-        yield return Weapon("weapon.cleaver", "Sword I", 100, false, 11, 1, graphic: CompanyWeaponArtCatalog.LightMelee);
-        yield return Weapon("weapon.hunting", "Bow I", 120, true, 9, 6, graphic: CompanyWeaponArtCatalog.LightRanged);
-        yield return Weapon("weapon.mace.2", "Sword II", 180, false, 18, 1, 2, 1.4f, graphic: CompanyWeaponArtCatalog.HeavyMelee);
-        yield return Weapon("weapon.bow.2", "Bow II", 230, true, 16, 6, 2, 1.4f, true, CompanyWeaponArtCatalog.HeavyRanged);
-        yield return Weapon("weapon.warbow.2", "Bow II", 260, true, 16, 6, 2, 1, true, CompanyWeaponArtCatalog.HeavyRanged);
-        yield return Weapon("weapon.mace.3", "Sword III", 750, false, 25, 1, 3, 1.55f, graphic: CompanyWeaponArtCatalog.HeavyMelee);
-        yield return Weapon("weapon.axe.3", "Sword III", 900, false, 25, 1, 3, retired: true, graphic: CompanyWeaponArtCatalog.HeavyMelee);
-        yield return Weapon("weapon.bow.3", "Bow III", 850, true, 23, 6, 3, graphic: CompanyWeaponArtCatalog.HeavyRanged);
-        yield return Weapon("weapon.warbow.3", "Bow III", 1000, true, 23, 6, 3, 1, true, CompanyWeaponArtCatalog.HeavyRanged);
+        yield return Weapon("weapon.cleaver", "Sword I", 100, false, 6, 1, graphic: CompanyWeaponArtCatalog.LightMelee);
+        yield return Weapon("weapon.hunting", "Bow I", 120, true, 5, 6, graphic: CompanyWeaponArtCatalog.LightRanged);
+        yield return Weapon("weapon.mace.2", "Sword II", 180, false, 9, 1, 2, 1.4f, graphic: CompanyWeaponArtCatalog.HeavyMelee);
+        yield return Weapon("weapon.bow.2", "Bow II", 230, true, 8, 6, 2, 1.4f, true, CompanyWeaponArtCatalog.HeavyRanged);
+        yield return Weapon("weapon.warbow.2", "Bow II", 260, true, 8, 6, 2, 1, true, CompanyWeaponArtCatalog.HeavyRanged);
+        yield return Weapon("weapon.mace.3", "Sword III", 750, false, 14, 1, 3, 1.55f, graphic: CompanyWeaponArtCatalog.HeavyMelee);
+        yield return Weapon("weapon.axe.3", "Sword III", 900, false, 14, 1, 3, retired: true, graphic: CompanyWeaponArtCatalog.HeavyMelee);
+        yield return Weapon("weapon.bow.3", "Bow III", 850, true, 13, 6, 3, graphic: CompanyWeaponArtCatalog.HeavyRanged);
+        yield return Weapon("weapon.warbow.3", "Bow III", 1000, true, 13, 6, 3, 1, true, CompanyWeaponArtCatalog.HeavyRanged);
         // Kept as a non-purchasable catalog option for the alternate light-melee artwork.
         yield return Weapon("weapon.dagger", "Sword", 55, false, 3, 1, 0, 1, true, CompanyWeaponArtCatalog.AlternateLightMelee);
         var labels = new[] { "Helmet", "Tunic", "Greaves", "Bracers" };
@@ -167,6 +179,12 @@ internal static class CompanyEquipment
         {
             if (definition.Graphic >= 0) weapon.SetCompanyGraphic(definition.Graphic);
             if (definition.Slot == CompanySlot.Ranged) weapon.SetCompanyRange(4);
+            // Stable company weapon IDs retain ownership while adopting the current damage curve.
+            if (!definition.EnemyOnly && (definition.Slot == CompanySlot.Melee || definition.Slot == CompanySlot.Ranged))
+            {
+                var current = definition.Create() as Weapon;
+                if (current != null) weapon.SetCompanyDamage(current.Damage);
+            }
         }
     }
     static Definition Armor(string id, string name, CompanySlot slot, int cost, Stat stat, int bonus, int armorClass = 0, float evasion = 0, int tier = 1)

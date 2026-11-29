@@ -1,4 +1,5 @@
 // 2026-11-06: Explicit developer drafts, validated saves and balance workflow controls (spec 40A).
+// 2026-11-28: Display and parse spaced trait names in editor controls.
 // Modified for the VoreWar mercenary-company conversion.
 // 2026-10-30: Require an authorized editor session and revoke it on close (spec 02B).
 // 2026-10-30: Exclude retired metadata catalogs/previews and preserve unchanged mapping values (spec 03B1).
@@ -223,7 +224,7 @@ public class RaceEditorPanel : MonoBehaviour
                      return s >= Traits.LightningSpeed ? "ZZZ" + s.ToString() : s.ToString();
                  }))
                 {
-                    TraitDropdown.options.Add(new TMP_Dropdown.OptionData(traitId.ToString()));
+                    TraitDropdown.options.Add(new TMP_Dropdown.OptionData(TraitsMethods.DisplayName(traitId)));
                 }
                 TraitDropdown.RefreshShownValue();
 
@@ -308,7 +309,7 @@ public class RaceEditorPanel : MonoBehaviour
         if (State.ConditionalTraitList.Any(cdt => cdt.name == TraitDropdown.options[TraitDropdown.value].text)){
             CurrentTraits.Add((Traits)State.ConditionalTraitList.Where(cdt => cdt.name == TraitDropdown.options[TraitDropdown.value].text).FirstOrDefault()?.id);
         }
-        if (Enum.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
+        if (TraitsMethods.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
         {
             if (CurrentTraits.Contains(trait) == false)
                 CurrentTraits.Add(trait);
@@ -345,7 +346,7 @@ public class RaceEditorPanel : MonoBehaviour
             }
             AddTrait();
         }
-        if (Enum.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
+        if (TraitsMethods.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
         {
             foreach (Race race in GetEditableSpecies())
             {
@@ -372,7 +373,7 @@ public class RaceEditorPanel : MonoBehaviour
         {
             CurrentTraits.Remove((Traits)State.ConditionalTraitList.Where(ct => ct.name == TraitDropdown.options[TraitDropdown.value].text).FirstOrDefault()?.id);
         }
-            if (Enum.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
+            if (TraitsMethods.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
         {
             CurrentTraits.Remove(trait);
         }
@@ -408,7 +409,7 @@ public class RaceEditorPanel : MonoBehaviour
             }
             RemoveTrait();
         }
-        if (Enum.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
+        if (TraitsMethods.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
         {
             foreach (Race race in GetEditableSpecies())
             {
@@ -669,7 +670,7 @@ public class RaceEditorPanel : MonoBehaviour
         }
         foreach (Traits trait in (Stat[])Enum.GetValues(typeof(Traits)))
         {
-            if (text.ToLower().Contains(trait.ToString().ToLower()))
+            if ((text.ToLower().Contains(trait.ToString().ToLower()) || text.ToLower().Contains(TraitsMethods.DisplayName(trait).ToLower())))
             {
                 traits.Add(trait);
             }
@@ -700,7 +701,7 @@ public class RaceEditorPanel : MonoBehaviour
             else if (State.ConditionalTraitList.Any(ct => (Traits)ct.id == trait))
                 ret += State.ConditionalTraitList.Where(ct => (Traits)ct.id == trait).FirstOrDefault().name;  
             else
-                ret += trait.ToString();
+                ret += TraitsMethods.DisplayName(trait);
         }
         return ret;
     }
@@ -950,7 +951,7 @@ public class RaceEditorPanel : MonoBehaviour
                 sb.AppendLine(State.ConditionalTraitList.Where(ct => (Traits)ct.id == trait).FirstOrDefault().name);
             } 
             else
-                sb.AppendLine(trait.ToString());
+                sb.AppendLine(TraitsMethods.DisplayName(trait));
         }
         TraitList.text = sb.ToString();
 

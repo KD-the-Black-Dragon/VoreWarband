@@ -1,4 +1,6 @@
 ﻿// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Display readable spaced trait names without changing saved identities.
+// 2026-11-28: Add Slow Reflexes and restore the weight-only slug trait.
 // 2026-11-12: Retire NightEye and StunningStrike from gameplay and Help.
 // 2026-11-07: Add Grudge I–III trait identifiers and display names (spec 40D).
 // 2026-11-05: Retire Flight globally for existing units and future species defaults (flight removal).
@@ -765,6 +767,7 @@ public enum Traits
     GrudgeIII = 675,
     Warrior = 676,
     VersatileLeader = 677,
+    SlowReflexes = 678,
 
 }
 
@@ -772,14 +775,39 @@ static class TraitsMethods
 {
 
     // Retain serialized IDs; this list controls active conversion abilities.
-    public static string DisplayName(Traits trait) => TieredTraits.DisplayName(trait) ?? (trait == Traits.Featherweight ? "Archer" : trait == Traits.Grudge ? "Grudge I" : trait == Traits.GrudgeII ? "Grudge II" : trait == Traits.GrudgeIII ? "Grudge III" : trait == Traits.AdaptiveTactics ? "QuickLearner" : trait == Traits.DoubleAttack ? "DoubleShot" : trait == Traits.PackDexterity ? "PackAgility" : trait == Traits.AccuteDodge ? "Dodger" : trait == Traits.Defenseless ? "EasyPrey" : trait == Traits.MadScience ? "MadMage" : trait == Traits.DyingStrike ? "Vindication" : trait == Traits.AdeptLearner ? "Talented" : trait == Traits.EvasiveBattler ? "SmokeOut" : trait == Traits.MetalBody ? "HardPrey" : trait == Traits.HealingBlood ? "Regeneration" : trait == Traits.Fearless ? "Spartan" : trait == Traits.Cowardly ? "Opossum" : trait.ToString());
+    internal static string RawDisplayName(Traits trait) => TieredTraits.DisplayName(trait) ?? (trait == Traits.SlowReflexes ? "Slow Reflexes" : trait == Traits.VerySlowMovement ? "Unburdened" : trait == Traits.Featherweight ? "Archer" : trait == Traits.Grudge ? "Grudge I" : trait == Traits.GrudgeII ? "Grudge II" : trait == Traits.GrudgeIII ? "Grudge III" : trait == Traits.AdaptiveTactics ? "QuickLearner" : trait == Traits.DoubleAttack ? "DoubleShot" : trait == Traits.PackDexterity ? "PackAgility" : trait == Traits.AccuteDodge ? "Dodger" : trait == Traits.Defenseless ? "EasyPrey" : trait == Traits.MadScience ? "MadMage" : trait == Traits.DyingStrike ? "Vindication" : trait == Traits.AdeptLearner ? "Talented" : trait == Traits.EvasiveBattler ? "SmokeOut" : trait == Traits.MetalBody ? "HardPrey" : trait == Traits.HealingBlood ? "Regeneration" : trait == Traits.Fearless ? "Spartan" : trait == Traits.Cowardly ? "Opossum" : trait.ToString());
+
+    static readonly System.Collections.Generic.Dictionary<Traits, string> DisplayNames = new System.Collections.Generic.Dictionary<Traits, string>();
+    static System.Collections.Generic.Dictionary<string, Traits> TraitNames;
+
+    public static string DisplayName(Traits trait)
+    {
+        string name;
+        if (!DisplayNames.TryGetValue(trait, out name))
+        {
+            name = System.Text.RegularExpressions.Regex.Replace(RawDisplayName(trait),
+                @"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ");
+            DisplayNames[trait] = name;
+        }
+        return name;
+    }
 
     public static bool TryParse(string name, out Traits trait)
     {
-        foreach (var family in TieredTraits.Families)
-            if (family.Name == name) { trait = family.Tiers[0]; return true; }
-        foreach (Traits value in System.Enum.GetValues(typeof(Traits)))
-            if (DisplayName(value) == name) { trait = TieredTraits.Canonical(value); return true; }
+        if (TraitNames == null)
+        {
+            TraitNames = new System.Collections.Generic.Dictionary<string, Traits>(System.StringComparer.Ordinal);
+            foreach (var family in TieredTraits.Families)
+                if (!TraitNames.ContainsKey(family.Name)) TraitNames.Add(family.Name, family.Tiers[0]);
+            foreach (Traits value in System.Enum.GetValues(typeof(Traits)))
+            {
+                Traits canonical = TieredTraits.Canonical(value);
+                string display = DisplayName(value), raw = RawDisplayName(value);
+                if (!TraitNames.ContainsKey(display)) TraitNames.Add(display, canonical);
+                if (!TraitNames.ContainsKey(raw)) TraitNames.Add(raw, canonical);
+            }
+        }
+        if (name != null && TraitNames.TryGetValue(name, out trait)) return true;
         return System.Enum.TryParse(name, out trait);
     }
 
@@ -861,7 +889,6 @@ static class TraitsMethods
             case Traits.StrongGullet:
             case Traits.KillingMomentum:
             case Traits.SlowMovement:
-            case Traits.VerySlowMovement:
             case Traits.Charge:
             case Traits.SlowStart:
             case Traits.Slacker:

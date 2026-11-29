@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Display and parse spaced trait names in editor controls.
 // 2026-11-03: Remove exclusive retired code and preserve retained dependencies (spec 21).
 // See CHANGES.md and License.txt for GPL-3.0 terms.
 using Newtonsoft.Json.Linq;
@@ -220,7 +221,7 @@ public class ConditionalTrait : MonoBehaviour
         {
             traitDict[traitId] = val2;
             val2++;
-            AssociatedTrait.options.Add(new TMP_Dropdown.OptionData(traitId.ToString()));
+            AssociatedTrait.options.Add(new TMP_Dropdown.OptionData(TraitsMethods.DisplayName(traitId)));
             if (trait.associatedTrait == traitId)
             {
                 AssociatedTrait.value = AssociatedTrait.options.Count();
@@ -244,7 +245,7 @@ public class ConditionalTrait : MonoBehaviour
             CustomTraitBoost customTrait = State.CustomTraitList.Single(ct => ct.name == AssociatedTrait.options[AssociatedTrait.value].text);
             trait.associatedTrait = (Traits)customTrait.id;
         }
-        if (Enum.TryParse(AssociatedTrait.options[AssociatedTrait.value].text, out Traits traitout))
+        if (TraitsMethods.TryParse(AssociatedTrait.options[AssociatedTrait.value].text, out Traits traitout))
         {
             trait.associatedTrait = traitout;
         }

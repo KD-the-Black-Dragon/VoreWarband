@@ -1,4 +1,7 @@
-﻿public enum TacticalTileType
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Calculate ice movement costs using each unit action allowance.
+// See CHANGES.md and License.txt for the fork change record and GPL-3.0 terms.
+public enum TacticalTileType
 {
     grass,
     tree1,
@@ -38,7 +41,13 @@
 
 static class TacticalTileInfo
 {
-    static internal int TileCost(Vec2 location)
+    static internal bool IsIce(Vec2 location)
+    {
+        var effects = State.GameManager.TacticalMode.ActiveEffects;
+        return effects != null && effects.TryGetValue(location, out var effect) && effect.Type == TileEffectType.IcePatch;
+    }
+
+    static internal int TileCost(Vec2 location, Actor_Unit actor = null)
     {
         var effects = State.GameManager.TacticalMode.ActiveEffects;
         if (effects != null)
@@ -46,7 +55,7 @@ static class TacticalTileInfo
             if (effects.TryGetValue(location, out var effect))
             {
                 if (effect.Type == TileEffectType.IcePatch)
-                    return 3;
+                    return actor == null ? 3 : actor.CurrentMaxMovement();
             }
         }
         return 1;

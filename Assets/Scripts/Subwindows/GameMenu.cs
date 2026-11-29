@@ -1,4 +1,6 @@
+// 2026-11-28: Keep research battles out of campaign save browsing.
 // 2026-11-06: Enter explicit balance drafts behind the developer gate (spec 40A).
+// 2026-11-25: Close content settings before the underlying options.
 // Modified for the VoreWar mercenary-company conversion.
 // 2026-11-08: Close the developer weapon art gallery when leaving or revoking a Race Editor session.
 // 2026-11-04: Add isolated password-gated developer battle/recovery controls (spec 34 slice 2).
@@ -131,6 +133,8 @@ public class GameMenu : MonoBehaviour
 
     public void OpenSaveLoadMenu()
     {
+        if (State.GameManager.CompanyBattle != null && State.GameManager.CompanyBattle.IsResearch)
+        { State.GameManager.CreateMessageBox("Test battles cannot be saved."); return; }
         CompanySaveMenu.Show(State.GameManager.Start_Mode.CompanySaveView);
     }
 
@@ -229,10 +233,10 @@ public class GameMenu : MonoBehaviour
                 State.GameManager.VariableEditor.Close();
             else if (SaveLoadScreen.gameObject.activeSelf)
                 SaveLoadScreen.gameObject.SetActive(false);
-            else if (Options.gameObject.activeSelf)
-                Options.CloseAndSave();
             else if (ContentSettings.gameObject.activeSelf)
                 ContentSettings.Exit();
+            else if (Options.gameObject.activeSelf)
+                Options.CloseAndSave();
             else
                 CloseMenu();
         }

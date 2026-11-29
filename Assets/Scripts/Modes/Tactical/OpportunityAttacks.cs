@@ -1,4 +1,7 @@
-﻿// Added by the VoreWar mercenary-company conversion fork.
+// Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-28: Detect adjacent enemies and account for ice movement costs.
+// 2026-11-28: Estimate both graze grades at all accuracy levels.
+// 2026-11-28: Exclude Slow Reflexes units from opportunity attacks and risk estimates.
 // 2026-11-04: Account for old-injury critical penalties in opportunity risk (spec 33).
 // 2026-11-04: Estimate armor/barrier mitigation separately for hits, grazes and criticals (spec 34 slice 4).
 // 2026-11-04: Implement exclusive baseline trait tiers, flat combat modifiers and categorized Help (spec 32).
@@ -41,9 +44,17 @@ internal sealed class OpportunityAttacks
     {
         // Stable battlefield order; AP and player visibility do not grant immunity.
         return (TacticalUtilities.Units ?? new List<Actor_Unit>()).Where(enemy =>
-            enemy != mover && CanAct(enemy) && enemy.BestMelee != null &&
+            enemy != mover && CanAct(enemy) && !enemy.Unit.HasTrait(Traits.SlowReflexes) && enemy.BestMelee != null &&
             enemy.Position.GetNumberOfMovesDistance(position) == 1 &&
             TacticalUtilities.TreatAsHostile(enemy, mover));
+    }
+
+    internal static bool HasAdjacentEnemy(Actor_Unit actor, Vec2i position)
+    {
+        return (TacticalUtilities.Units ?? new List<Actor_Unit>()).Any(enemy =>
+            enemy != actor && enemy != null && enemy.Unit != null && enemy.Targetable && !enemy.Fled &&
+            !enemy.Unit.IsDead && !enemy.Surrendered && enemy.SelfPrey == null &&
+            enemy.Position.GetNumberOfMovesDistance(position) == 1 && TacticalUtilities.TreatAsHostile(enemy, actor));
     }
 
     internal static IEnumerable<Actor_Unit> AIThreats(Actor_Unit mover, Vec2i position)
@@ -149,7 +160,9 @@ internal sealed class OpportunityAttacks
 
     internal static int MoveCost(Actor_Unit actor, PathNode node)
     {
-        return actor.Unit.HasTrait(Traits.Flight) ? 1 : TacticalTileInfo.TileCost(new Vec2(node.X, node.Y));
+        var tile = new Vec2(node.X, node.Y);
+        if (!actor.Unit.HasTrait(Traits.Flight) && !actor.MovedThisTurn && TacticalTileInfo.IsIce(tile)) return actor.Movement;
+        return actor.Unit.HasTrait(Traits.Flight) ? 1 : TacticalTileInfo.TileCost(tile, actor);
     }
 
     internal static float ExpectedDamage(Actor_Unit attacker, Actor_Unit target)
@@ -162,14 +175,17 @@ internal sealed class OpportunityAttacks
         bool opportunity = false, int distanceOverride = -1)
     {
         float chance = Mathf.Clamp01(target.GetAttackChance(attacker, ranged, true, distanceOverride: distanceOverride));
-        float graze = chance >= .51f ? (1 - chance) * (attacker.Unit.HasTrait(Traits.KeenEye) ? 1f : chance) : 0;
+        bool keenEye = attacker.Unit.HasTrait(Traits.KeenEye);
+        float graze = (1 - chance) * (keenEye ? 1f : chance);
+        float lightGraze = keenEye ? 0f : (1 - chance) * (1 - chance) * chance;
         float crit = attacker.CritCheck(attacker, target) + attacker.Unit.TraitBoosts.Outgoing.CritRateShift -
             target.Unit.TraitBoosts.Incoming.CritRateShift;
         crit = Mathf.Clamp01(crit * TagConditionChecker.ApplyTagEffect(attacker.Unit, target.Unit, UnitTagModifierEffect.CritRateShift));
         crit = Mathf.Clamp01(crit + TieredTraits.Amount(attacker.Unit, TierEffect.CriticalChance) - CompanyInjuries.CriticalPenalty(attacker.Unit));
         return chance * ((1 - crit) * attacker.PreviewWeaponDamageAgainstTarget(target, ranged, opportunity: opportunity) +
             crit * attacker.PreviewWeaponDamageAgainstTarget(target, ranged, attacker.ResultDamageMultiplier(target, 2), opportunity)) +
-            graze * attacker.PreviewWeaponDamageAgainstTarget(target, ranged, attacker.ResultDamageMultiplier(target, 3), opportunity);
+            graze * attacker.PreviewWeaponDamageAgainstTarget(target, ranged, attacker.ResultDamageMultiplier(target, 3), opportunity) +
+            lightGraze * attacker.PreviewWeaponDamageAgainstTarget(target, ranged, attacker.ResultDamageMultiplier(target, 4), opportunity);
     }
 
     internal static float AIRouteRisk(Actor_Unit actor, Vec2i start, IList<PathNode> route, out int cost)

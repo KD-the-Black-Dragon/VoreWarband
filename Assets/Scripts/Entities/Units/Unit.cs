@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Add level-based health while preserving base-STR and explicit health modifiers.
+// 2026-11-27: Increase natural voracity growth early and taper it after level five.
+// 2026-11-25: Preserve fractional absorption healing across tactical saves.
 // 2026-11-21: Allow an editor-only non-mage mana experiment.
 // 2026-11-20: Preserve fractional incoming hit damage during combat and battle saves.
 // 2026-11-20: Rebalance health, mana and starting stats; initialize inborn specialties and preserve fractional mana regeneration.
@@ -122,6 +125,7 @@ public class Unit
     [OdinSerialize] internal int TemporaryHealth;
     [OdinSerialize] internal int ManaRegenRemainder;
     [OdinSerialize] internal int DamageRemainderMillionths;
+    [OdinSerialize] internal int AbsorptionHealingRemainderMillionths;
     [OdinSerialize] List<CompanyInjury> injuries;
     [OdinSerialize] internal bool PermanentInjuryImmune;
     [OdinSerialize] internal bool AttritionInjuryChecked;
@@ -223,8 +227,8 @@ public class Unit
             WarbandStats.Canonical((Stat)i.ChangedStat) == Stat.Strength).Sum(i => i.StatBonus);
         return Math.Max(1, GetStatBase(Stat.Strength) - equipped);
     }
-    public int MaxHealth => Stats == null ? 1 : Math.Max(1, (int)((2 * BaseStrengthForHealth() + Math.Min(10, BaseStrengthForHealth())) * TraitBoosts.HealthMultiplier) +
-        TempBoosts.HealthBoost + (int)TieredTraits.Amount(this, TierEffect.MaxHealth));
+    public int MaxHealth => Stats == null ? 1 : Math.Max(1, (int)((2 * BaseStrengthForHealth() + Math.Min(10, BaseStrengthForHealth()) +
+        10 * Math.Max(0, Level - 1)) * TraitBoosts.HealthMultiplier) + TempBoosts.HealthBoost + (int)TieredTraits.Amount(this, TierEffect.MaxHealth));
     internal int HealingCeiling => CompanyInjuries.HealingCeiling(this);
     internal void ClearLabTraits()
     {
@@ -729,6 +733,14 @@ public class Unit
     }
 
     // The game displays whole HP, but keeps sub-HP damage on the target for later hits.
+    internal int ResolveAbsorptionHealing(double healing)
+    {
+        const long scale = 1000000;
+        long parts = (long)Math.Round(Math.Max(0, healing) * scale) + Math.Max(0, Math.Min((int)scale - 1, AbsorptionHealingRemainderMillionths));
+        AbsorptionHealingRemainderMillionths = (int)(parts % scale);
+        return (int)Math.Min(int.MaxValue, parts / scale);
+    }
+
     internal int ResolveFractionalHit(double damage)
     {
         const long scale = 1000000;
@@ -2689,6 +2701,9 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
     public void SpecificStatIncrease(int amount, int index)
     { ModifyStat((Stat)index, amount); }
 
+    static int CompanyVoracityBonusForLevel(int gainedLevel)
+    { return gainedLevel >= 2 && (gainedLevel <= 5 || gainedLevel % 2 == 0) ? 1 : 0; }
+
     public void LevelUp(Stat stat)
     {
         GeneralStatIncrease(1);
@@ -2706,7 +2721,10 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
             }
         }
 
+        int maximumBeforeLevel = MaxHealth;
         level++;
+        Health += Math.Min(Math.Max(0, MaxHealth - maximumBeforeLevel), Math.Max(0, HealingCeiling - Health));
+        if (CompanyLoadout) ModifyStat(Stat.Voracity, CompanyVoracityBonusForLevel(level));
         ModifyStat(stat, 4);
 
         foreach (var item in AllConditionalTraits.Keys.Where(t => t.trigger == TraitConditionTrigger.OnLevelUp || t.trigger == TraitConditionTrigger.All).ToList())
@@ -2820,6 +2838,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         if (level <= 1)
             return;
         GeneralStatIncrease(-1);
+        if (CompanyLoadout) ModifyStat(Stat.Voracity, -CompanyVoracityBonusForLevel(level));
         if (TraitBoosts.OnLevelUpBonusToAllStats > 0)
         {
             GeneralStatIncrease(-1 * TraitBoosts.OnLevelUpBonusToAllStats);

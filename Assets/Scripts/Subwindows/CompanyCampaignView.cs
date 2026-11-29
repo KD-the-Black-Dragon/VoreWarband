@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Launch and return from isolated research fixtures with current full-health pacing.
+// 2026-11-27: Show a visible map notice when a company member can level up.
+// 2026-11-25: Continue confirmed routes across days and show day transitions.
 // 2026-11-13: Prepare the campaign interface during startup without opening a campaign.
 // 2026-11-13: Wait visibly for background audio before entering or resuming battle.
 // 2026-11-12: Center setup controls and company-name text.
@@ -49,7 +52,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
     CompanyManagementUI management;
     CompanyMissionsUI missions;
     internal CompanyRecoveryUI Recovery { get; private set; }
-    Text contractList, financesText, conditionText, calendarText, townDetails;
+    Text contractList, financesText, conditionText, calendarText, townDetails, levelUpNotice;
     InputField companyNameField;
     CompanyCampaign returnedCampaign;
     CompanyBattleSession returningSession;
@@ -75,7 +78,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
     CompanyRoadGraphic[] roadGraphics;
     CompanyRouteGraphic[] routeGraphics;
     Text[] routeNumbers;
-    int[] routePath = new int[0], routeIndex, routeRemaining;
+    int[] routePath = new int[0], routeIndex, routeRemaining, routeDayTransitions;
     RectTransform companyMarker;
     Coroutine travelRoutine;
     bool travelling;
@@ -218,7 +221,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
         townButton.interactable = available && !state.Busy && state.Towns.Any(t => t.Tile == state.Position) && state.Actions >= state.TownEntryCost;
         if (retirementButton != null) retirementButton.interactable = available && !state.Busy && state.ElapsedDays >= 14 && state.Towns.Any(t => t.Tile == state.Position);
         townNavigation.SetActive(visible && townServices && !state.Preview);
-        if (!visible) return;
+        if (!visible) { if (levelUpNotice != null) levelUpNotice.gameObject.SetActive(false); return; }
         var roster = state.Members.Select(m => state.Characters.Single(c => c.Id == m.CharacterId)).ToArray();
         long hp = roster.Sum(c => (long)Math.Max(0, c.Unit.Health));
         long max = roster.Sum(c => (long)c.Unit.MaxHealth);
@@ -230,6 +233,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
             (state.UpkeepDebt > 0 ? "\nUpkeep debt: " + state.UpkeepDebt + " | Due in " + Math.Max(0, state.UpkeepDueDay - state.ElapsedDays) + " days" : "");
         conditionText.text = "Members: " + roster.Length + " (" + (roster.Length - reserves) + " active, " + reserves + " reserve)" +
             "\nHealth: " + hp + "/" + max + " (" + (max == 0 ? 0 : hp * 100 / max) + "%)" + (wounds > 0 ? "\nCurrent injuries: " + wounds : "");
+        if (levelUpNotice != null) levelUpNotice.gameObject.SetActive(mapPage.activeSelf && roster.Any(c => c.Unit.HasEnoughExpToLevelUp()));
         int days = Math.Max(0, state.NextPayday - state.ElapsedDays);
         calendarText.text = "Reputation: " + state.Reputation + "\nDay " + (state.ElapsedDays + 1) + "    Actions: " + state.Actions + "/" + state.DailyActions +
             "\n" + (state.Preview ? "Map preview" : days == 0 ? "Payday due" : "Payday in " + days + (days == 1 ? " day" : " days")) + (state.Ironman ? "\nIronman" : "");
@@ -274,11 +278,16 @@ public sealed class CompanyCampaignView : MonoBehaviour
         CompanyTravel.ClearArrival(state);
         routePath = state.TravelDestination.HasValue ? CompanyTravel.Path(state, state.TravelDestination.Value) : new int[0];
         routeIndex = Enumerable.Repeat(-1, state.Terrain.Length).ToArray();
-        routeRemaining = new int[routePath.Length];
+        routeRemaining = new int[routePath.Length]; routeDayTransitions = new int[routePath.Length];
         int remaining = state.Actions;
         for (int i = 0; i < routePath.Length; i++)
         {
-            if (i > 0) remaining -= state.MoveCost(routePath[i]);
+            if (i > 0)
+            {
+                int cost = state.MoveCost(routePath[i]);
+                if (remaining < cost) { remaining = state.DailyActions; routeDayTransitions[i] = 1; }
+                remaining -= cost;
+            }
             routeIndex[routePath[i]] = i; routeRemaining[i] = remaining;
         }
     }
@@ -329,10 +338,10 @@ public sealed class CompanyCampaignView : MonoBehaviour
             int route = routeIndex == null ? -1 : routeIndex[tile];
             int from = route > 0 ? CompanyRouteGraphic.Direction(tile, routePath[route - 1], state.Width) : 0;
             int to = route >= 0 && route + 1 < routePath.Length ? CompanyRouteGraphic.Direction(tile, routePath[route + 1], state.Width) : 0;
-            bool over = route >= 0 && routeRemaining[route] < 0;
-            bool nextOver = route >= 0 && route + 1 < routePath.Length && routeRemaining[route + 1] < 0;
+            bool over = false;
+            bool nextOver = false;
             routeGraphics[i].SetRoute(from, to, over, nextOver, route > 0 && route == routePath.Length - 1);
-            routeNumbers[i].text = route >= 0 ? routeRemaining[route].ToString() : "";
+            routeNumbers[i].text = route >= 0 ? (routeDayTransitions[route] > 0 ? "+1d\n" : "") + routeRemaining[route] : "";
             routeNumbers[i].color = over ? CompanyRouteGraphic.OverBudget : CompanyRouteGraphic.Affordable;
         }
     }
@@ -356,6 +365,9 @@ public sealed class CompanyCampaignView : MonoBehaviour
         frameRect.sizeDelta = new Vector2(1280, 800); frameRect.anchoredPosition = Vector2.zero;
         headerBar = Box(frame.transform, "Header", 0, 0, 1280, 72, UITheme.Panel);
         heading = Label(frame.transform, "Mercenary company", 80, 76, 1120, 28, 21);
+        levelUpNotice = Label(frame.transform, "Level up available", 900, 76, 280, 28, 19);
+        levelUpNotice.color = new Color(1f, .9f, .05f); levelUpNotice.alignment = TextAnchor.MiddleRight;
+        levelUpNotice.gameObject.SetActive(false);
         message = Label(frame.transform, "", 480, 741, 545, 55, 15);
         stageBanner = Label(frame.transform, "", 30, 640, 1220, 20, 15);
         Action(frame.transform, "Main menu", 80, 746, 130, ConfirmMainMenu);
@@ -511,7 +523,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
         if (!adjacent && !confirmed)
         {
             if (!CompanyTravel.Select(state, tile)) message.text = "No route through explored terrain reaches that tile.";
-            else message.text = "Click the same destination again to travel. Red shows steps beyond today's actions.";
+            else message.text = "Click the same destination again to travel. +1d marks an automatic turn change.";
             ShowMap();
             return;
         }
@@ -544,6 +556,15 @@ public sealed class CompanyCampaignView : MonoBehaviour
                         break;
                     }
                     next = path[1];
+                }
+                if (state.Actions < state.MoveCost(next))
+                {
+                    clock.EndDay(state, false);
+                    if (!state.Ended) QueueAutosave();
+                    changed = true;
+                    if (state.Busy) break;
+                    BuildRouteCache(); RefreshMapTiles(true); RefreshNavigation();
+                    yield return null;
                 }
                 int previous = state.Position;
                 var result = TryTravelStep(next, out failure);
@@ -579,8 +600,9 @@ public sealed class CompanyCampaignView : MonoBehaviour
             travelling = false; travelRoutine = null; animatedCell = null;
             PositionCompanyMarker(); RefreshNavigation();
         }
-        if (changed) RefreshState(failure ?? "Travel complete.");
+        if (changed) RefreshState(failure ?? (state.Busy ? "Travel paused." : "Travel complete."));
         else { if (failure != null) message.text = failure; ShowMap(); }
+        if (!string.IsNullOrEmpty(state.PendingDecision)) management.Decision();
     }
     internal void ShowMap()
     {
@@ -686,6 +708,23 @@ public sealed class CompanyCampaignView : MonoBehaviour
         saveDirectory = Path.Combine(CompanyCampaignSave.DefaultDirectory, state.Id);
         QueueAutosave(); RefreshState("Company created. Hire a couple of starters in this town."); ShowMap();
     }
+    internal void StartResearchBattle(CompanyCampaign company)
+    {
+        if (company == null || company.Battle == null || company.Battle.Phase != CompanyBattlePhase.Deployment)
+            throw new InvalidOperationException("This test setup is not a prepared battle.");
+        company.Validate(); CompanyEconomy.Bind(company);
+        // The curated fixtures start healthy; restore them against the current maximum HP.
+        foreach (var character in company.Characters)
+            if (!character.Unit.Digested && !character.Unit.Downed) character.Unit.Health = character.Unit.MaxHealth;
+        state = company; ActiveView = this; root.SetActive(false); owner.UI.SetActive(false);
+        var session = new CompanyBattleSession(this, state, true);
+        try { session.Start(); }
+        catch
+        {
+            if (State.GameManager.CurrentScene == State.GameManager.TacticalMode) State.GameManager.ReturnFromCompanyBattle();
+            session.RestoreServices(); state = null; ActiveView = null; owner.UI.SetActive(true); throw;
+        }
+    }
     internal void LaunchBattle()
     {
         if (state.Battle == null || state.Battle.Phase != CompanyBattlePhase.Deployment) return;
@@ -734,6 +773,14 @@ public sealed class CompanyCampaignView : MonoBehaviour
             optionsOpen = false; root.SetActive(true); RefreshNavigation(optionsTownServices, optionsCampaign);
         }
         if (returnedCampaign == null) return;
+        if (returningSession.IsResearch)
+        {
+            string summary = returningSession.ResearchSummary;
+            State.GameManager.ReturnFromCompanyBattle(); returningSession.RestoreServices();
+            ResearchBattleMenu.RestoreConfig(); returnedCampaign = null; returningSession = null;
+            state = null; ActiveView = null; root.SetActive(false); owner.ReturnToStart();
+            State.GameManager.CreateMessageBox(summary); return;
+        }
         State.GameManager.ReturnFromCompanyBattle(); returningSession.RestoreServices();
         state = returnedCampaign; returnedCampaign = null; returningSession = null;
         root.SetActive(true); owner.UI.SetActive(false);

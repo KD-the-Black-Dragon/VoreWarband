@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-28: Set Rock and Coral Slugs to two AP.
 // 2026-11-20: Base critical chance on attacker and defender intelligence; define combat specialties.
 // 2026-11-06: Resolve species AP from official or explicitly selected draft balance (spec 40A).
 // 2026-11-04: Apply approved injury tiers, base-STR HP, healing ceilings and recovery rules (spec 33).
@@ -45,7 +46,7 @@ internal static class WarbandStats
     internal static int BuiltinAP(Race race)
     {
         // Seed for initial migration and unsupported legacy species.
-        return race == Race.Avians || race == Race.Lizards || race == Race.SpitterSlugs ? 2 : 3;
+        return race == Race.Avians || race == Race.Lizards || race == Race.SpitterSlugs || race == Race.RockSlugs || race == Race.CoralSlugs ? 2 : 3;
     }
     internal static int Average(int a, int b) { return Math.Max(1, (int)Math.Round((a + b) / 2.0)); }
     internal static void Convert(int[] stats)

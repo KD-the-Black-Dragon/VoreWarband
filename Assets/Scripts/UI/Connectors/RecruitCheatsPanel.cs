@@ -1,4 +1,7 @@
-﻿using System;
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Display and parse spaced trait names in editor controls.
+// See CHANGES.md and License.txt for the fork change record and GPL-3.0 terms.
+using System;
 using System.Linq;
 using TMPro;
 using UnityEngine;
@@ -29,7 +32,7 @@ public class RecruitCheatsPanel : MonoBehaviour
                 return s >= Traits.LightningSpeed ? "ZZZ" + s.ToString() : s.ToString();
             }))
             {
-                TraitPicker.options.Add(new TMP_Dropdown.OptionData(traitId.ToString()));
+                TraitPicker.options.Add(new TMP_Dropdown.OptionData(TraitsMethods.DisplayName(traitId)));
             }
             TraitPicker.RefreshShownValue();
             SwapArmyButton.onClick.AddListener(MoveToAnotherEmpire);
@@ -115,7 +118,7 @@ public class RecruitCheatsPanel : MonoBehaviour
                 ConditionalTraitContainer customTrait = State.ConditionalTraitList.Single(rl => rl.name == TraitPicker.captionText.text);
                 unit.AddPermanentTrait((Traits)customTrait.id);
             }
-            if (Enum.TryParse(TraitPicker.captionText.text, out Traits trait))
+            if (TraitsMethods.TryParse(TraitPicker.captionText.text, out Traits trait))
             {
                 unit.AddPermanentTrait(trait);
                 if (trait == Traits.Resourceful || trait == Traits.BookWormI || trait == Traits.BookWormII || trait == Traits.BookWormIII)
@@ -130,7 +133,7 @@ public class RecruitCheatsPanel : MonoBehaviour
 
     void RemoveTrait()
     {
-        if (Enum.TryParse(TraitPicker.captionText.text, out Traits trait))
+        if (TraitsMethods.TryParse(TraitPicker.captionText.text, out Traits trait))
         {
             foreach (var unit in Army.Units)
             {

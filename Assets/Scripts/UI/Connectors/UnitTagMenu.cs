@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Display and parse spaced trait names in editor controls.
 // 2026-10-30: Keep nested tag modification inside the authorized editor session (spec 02B).
 // 2026-10-30: Filter retired species in nested tag conditions while preserving old target values (spec 03B1).
 // 2026-11-03: Save tag-condition IDs rather than dropdown indices inside authorized developer sessions (spec 22).
@@ -161,7 +162,7 @@ public class UnitTagMenu : MonoBehaviour
             return s >= Traits.LightningSpeed ? "ZZZ" + s.ToString() : s.ToString();
         }))
         {
-            TraitDropdown.options.Add(new TMP_Dropdown.OptionData(traitId.ToString()));
+            TraitDropdown.options.Add(new TMP_Dropdown.OptionData(TraitsMethods.DisplayName(traitId)));
         }
         TraitDropdown.RefreshShownValue();
 
@@ -271,7 +272,7 @@ public class UnitTagMenu : MonoBehaviour
                         return s >= Traits.LightningSpeed ? "ZZZ" + s.ToString() : s.ToString();
                     }))
                     {
-                        ob.targetValue.options.Add(new TMP_Dropdown.OptionData(traitId.ToString()));
+                        ob.targetValue.options.Add(new TMP_Dropdown.OptionData(TraitsMethods.DisplayName(traitId)));
                     }
                     ob.targetValue.RefreshShownValue();
                     break;
@@ -399,7 +400,7 @@ public class UnitTagMenu : MonoBehaviour
                         return s >= Traits.LightningSpeed ? "ZZZ" + s.ToString() : s.ToString();
                     }))
                     {
-                        loadMod.targetValue.options.Add(new TMP_Dropdown.OptionData(traitId.ToString()));
+                        loadMod.targetValue.options.Add(new TMP_Dropdown.OptionData(TraitsMethods.DisplayName(traitId)));
                         if (traitId == (Traits)item.targetValue)
                         {
                             loadMod.targetValue.value = loadMod.targetValue.options.Count() - 1;
@@ -519,7 +520,7 @@ public class UnitTagMenu : MonoBehaviour
                     {
                         newMod.targetValue = (int)State.ConditionalTraitList.Where(cdt => cdt.name == mod.targetValue.options[mod.targetValue.value].text).FirstOrDefault()?.id;
                     }
-                    if (Enum.TryParse(mod.targetValue.options[mod.targetValue.value].text, out Traits trait))
+                    if (TraitsMethods.TryParse(mod.targetValue.options[mod.targetValue.value].text, out Traits trait))
                     {
                         newMod.targetValue = (int)trait;
                     }
@@ -574,7 +575,7 @@ public class UnitTagMenu : MonoBehaviour
         {
             CurrentTraits.Add((Traits)State.ConditionalTraitList.Where(cdt => cdt.name == TraitDropdown.options[TraitDropdown.value].text).FirstOrDefault()?.id);
         }
-        if (Enum.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
+        if (TraitsMethods.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
         {
             if (CurrentTraits.Contains(trait) == false)
                 CurrentTraits.Add(trait);
@@ -595,7 +596,7 @@ public class UnitTagMenu : MonoBehaviour
         {
             CurrentTraits.Remove((Traits)State.ConditionalTraitList.Where(ct => ct.name == TraitDropdown.options[TraitDropdown.value].text).FirstOrDefault()?.id);
         }
-        if (Enum.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
+        if (TraitsMethods.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
         {
             CurrentTraits.Remove(trait);
         }
@@ -623,7 +624,7 @@ public class UnitTagMenu : MonoBehaviour
                 sb.AppendLine(State.ConditionalTraitList.Where(ct => (Traits)ct.id == trait).FirstOrDefault().name);
             }
             else
-                sb.AppendLine(trait.ToString());
+                sb.AppendLine(TraitsMethods.DisplayName(trait));
         }
         TraitList.text = sb.ToString();
     }

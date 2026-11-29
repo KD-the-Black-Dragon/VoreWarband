@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+// 2026-11-25: Keep ally regurgitation and the digestion grace turn as fixed combat rules.
 using System.Collections.Generic;
 using System.Linq;
 
@@ -145,7 +146,7 @@ static class Config
     internal static bool RaceSpecificVoreGraphicsDisabled => World.GetValue("RaceSpecificVoreGraphicsDisabled");
 
 
-    internal static bool FriendlyRegurgitation => World.GetValue("FriendlyRegurgitation");//Units will vomit up friendly units if they're in the main stomach    
+    internal static bool FriendlyRegurgitation => true;
     internal static int StrategicWorldSizeX => World.StrategicWorldSizeX;
     internal static int StrategicWorldSizeY => World.StrategicWorldSizeY;
     internal static bool AutoScaleTactical => World.AutoScaleTactical;
@@ -389,7 +390,7 @@ static class Config
     public static bool AbsorbBoostDeadOnly => World.GetValue("AbsorbBoostDeadOnly");
     public static float DigestionCap => World.DigestionCap;
     public static float DigestionFlatDmg => World.DigestionFlatDmg;
-    public static int DigestionGraceTurns => World.DigestionGraceTurns;
+    public static int DigestionGraceTurns => Math.Max(1, World.DigestionGraceTurns);
     internal static bool DigestionDamageDivision => World.GetValue("DigestionDamageDivision");
     internal static bool AbsorbRateDivision => World.GetValue("AbsorbRateDivision");
     internal static int AbsorbResourceModBoost => World.AbsorbResourceModBoost;

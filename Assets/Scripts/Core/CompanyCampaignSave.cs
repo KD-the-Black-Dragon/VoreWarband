@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-28: Allow isolated research fixtures to decode without touching save files.
 // 2026-11-20: Preserve mage recruit innate-spell quotes across campaign saves.
 // 2026-11-13: Isolate opt-in startup profiling from personal campaign records.
 // 2026-11-08: Preserve company naming and terminal history fields in saved campaign state (spec 40E).
@@ -64,7 +65,7 @@ internal static class CompanyCampaignSave
         var restored = Decode(snapshot);
         foreach (var field in typeof(CompanyCampaign).GetFields(BindingFlags.Instance | BindingFlags.Public)) field.SetValue(target, field.GetValue(restored));
     }
-    static CompanyCampaign Decode(byte[] payload)
+    internal static CompanyCampaign Decode(byte[] payload)
     {
 #if UNITY_EDITOR
         System.Threading.Interlocked.Increment(ref Hydrations);

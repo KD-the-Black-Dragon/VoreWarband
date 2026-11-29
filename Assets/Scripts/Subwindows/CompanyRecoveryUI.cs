@@ -1,4 +1,5 @@
-﻿// Modified for the VoreWar mercenary-company conversion.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-25: Include accumulated damage among injury details.
 // 2026-11-13: Keep shared member navigation available from injury details.
 // 2026-11-12: Simplify injury and treatment screen text.
 // 2026-11-12: Exclude the company leader from injury and treatment displays.
@@ -26,10 +27,11 @@ internal sealed class CompanyRecoveryUI
         var c = State.Characters.Single(x => x.Id == id); ui.Clear(c.Unit.Name + " — injuries and recovery");
         ui.Text("HP " + c.Unit.Health + "/" + c.Unit.MaxHealth + " | " + CompanyInjuries.Summary(c.Unit) +
             (CompanyInjuries.Leader(c.Unit) ? "\nThe leader never develops permanent old injuries." : ""), 30, 140, 1190, 68);
-        var injuries = c.Unit.Injuries;
+        var injuries = c.Unit.Injuries.Select(CompanyInjuries.Description).ToList();
+        if (CompanyInjuries.DamageTier(c.Unit) > 0) injuries.Insert(0, CompanyInjuries.DamageDescription(c.Unit));
         if (injuries.Count == 0) ui.Text("No injuries.", 30, 240, 1160, 80);
         for (int i = 0; i < 5 && page + i < injuries.Count; i++)
-            ui.Text(CompanyInjuries.Description(injuries[page + i]), 30, 225 + i * 57, 1170, 54);
+            ui.Text(injuries[page + i], 30, 225 + i * 57, 1170, 54);
         ui.Button("Previous", 30, 535, 150, () => Injuries(id, page - 5), page > 0);
         ui.Button("Next", 195, 535, 150, () => Injuries(id, page + 5), page + 5 < injuries.Count);
         ui.Button("Town treatment", 370, 535, 250, () => Treatment(), !State.Busy && State.Towns.Any(t => t.Tile == State.Position));

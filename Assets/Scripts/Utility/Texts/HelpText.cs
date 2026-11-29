@@ -1,4 +1,6 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Explain the revised multi-grade graze system.
+// 2026-11-27: Explain natural voracity growth during campaign level-ups.
 // 2026-11-12: Record current town treatment details in Help.
 // 2026-11-08: Explain the eight-member campaign battle deployment limit (balance follow-up item 2).
 // 2026-11-08: Update equipment guidance for renamed armor and tiered weapon progression.
@@ -79,7 +81,7 @@ Voracity (VOR): swallow chance, capacity, digestion speed and keeping prey from 
 
 Base AP is fixed by species specialty: melee/vore 3, ranged/magic 2. AGI does not grant AP. Moving uses AP; most attacks and abilities use all remaining AP.
 
-A missed weapon attack with at least 51% accuracy gets one silent retry at that same percentage for a graze. A graze uses reduced damage; a successful hit can become a critical. Only the final result is shown.
+A missed weapon attack can become a graze, dealing reduced damage. A successful hit can become a critical. Only the final result is shown.
 
 Injuries and equipment still modify combat. Head/arm/leg/abdomen injuries reduce INT/STR/AGI/VOR. Eye injuries reduce all four attack accuracies, hand injuries reduce weapon/spell damage, chest injuries limit healing and knee injuries reduce AP (minimum 1). Leadership remains retired.";
 
@@ -107,7 +109,7 @@ Digested non-leaders are permanently lost and recorded in the memorial. A digest
 
     public static string Experience = @"Experience and level-ups
 
-Surviving deployed starters qualify for level 2 after completing a contract. Choose their improvement through Company > Manage > Level up; the existing level-up choices are preserved.
+Surviving deployed starters qualify for level 2 after completing a contract. Choose their improvement through Company > Manage > Level up; the existing level-up choices are preserved. Voracity gains an additional point at levels 2–5 and at every even level thereafter.
 
 Current cumulative XP thresholds without trait modifiers are 20, 56, 121, 238, 448 and 826 for levels 2 through 7. Requirements rise progressively faster. Trait learning modifiers still apply.
 

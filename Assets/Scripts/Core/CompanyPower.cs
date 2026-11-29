@@ -1,4 +1,5 @@
 // Added by this fork for the VoreWar mercenary-company conversion.
+// 2026-11-28: Match the flatter weapon curve and two-grade graze probabilities.
 // 2026-11-20: Account for combat specialties, mana capacity and the revised weapon and critical baselines.
 // 2026-11-06: Score new summon, control, healing and area-vore spell options (spec 40C).
 // Added by this fork for the VoreWar mercenary-company conversion.
@@ -54,7 +55,7 @@ internal static class CompanyPower
         double rangedStat=traits.Contains(Traits.BoundWeapon)?intel:agi;
         if(traits.Contains(Traits.SpellBlade)){meleeStat+=intel*.5;rangedStat+=intel*.5;}
         if(traits.Contains(Traits.Finesse)){meleeStat=.8*str+.3*agi;rangedStat=meleeStat;}
-        double statScale=WarbandStats.IsAnimal(unit)?60:30;
+        double statScale=60;
         double m=Math.Max(1,(melee==null?2:melee.Damage)*(statScale+meleeStat)/statScale*(WarbandStats.IsAnimal(unit)?1:1.25)*WarbandStats.WeaponSpecialty(unit,false)*boosts.Outgoing.MeleeDamage+tier(TierEffect.MeleeDamage));
         double r=ranged==null?0:Math.Max(1,ranged.Damage*(statScale+rangedStat)/statScale*WarbandStats.WeaponSpecialty(unit,true)*boosts.Outgoing.RangedDamage+tier(TierEffect.RangedDamage));
         if(traits.Contains(Traits.Feral))m*=3;
@@ -115,8 +116,9 @@ internal static class CompanyPower
         accuracy = Math.Max(0, Math.Min(1, accuracy));
         criticalChance = Math.Max(0, Math.Min(1, criticalChance));
         double factor = accuracy * (1 + criticalChance * (criticalDamage - 1));
-        if (accuracy >= .51)
-            factor += (1 - accuracy) * (keenEye ? 1 : accuracy) * grazeDamage;
+        double initialMiss = 1 - accuracy;
+        factor += initialMiss * (keenEye ? 1 : accuracy) * grazeDamage;
+        if (!keenEye) factor += initialMiss * initialMiss * accuracy * grazeDamage * .5;
         return factor;
     }
     internal static double Healthy(Unit unit)=>Evaluate(unit).Total;

@@ -1,4 +1,6 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Limit Ice Blast terrain to four turns.
+// 2026-11-28: Increase INT scaling of direct magical bolts.
 // 2026-11-23: Apply shared summon limits and top-tier summon mana cost.
 // 2026-11-20: Cap spell targeting range at five tiles.
 // 2026-11-11: Preserve explicit name-kind metadata when creating a named doppelganger.
@@ -182,7 +184,7 @@ static class SpellList
             AreaOfEffect = 0,
             Tier = 1,
             Resistable = false,
-            Damage = (a, t) => 1 + a.Unit.GetStat(Stat.Mind) / 5,
+            Damage = (a, t) => 1 + a.Unit.GetStat(Stat.Mind) / 5 + a.Unit.GetStat(Stat.Intelligence) / 6,
             OnExecute = (a, t) =>
             {
                 a.CastOffensiveSpell(PowerBolt, t);
@@ -232,7 +234,7 @@ static class SpellList
             Tier = 1,
             Resistable = true,
             DamageType = DamageTypes.Generic,
-            Damage = (a, t) => 5 + a.Unit.GetStat(Stat.Mind) / 10,
+            Damage = (a, t) => 5 + a.Unit.GetStat(Stat.Mind) / 10 + a.Unit.GetStat(Stat.Intelligence) / 6,
             OnExecute = (a, t) =>
             {
                 a.CastOffensiveSpell(LightningBolt, t);
@@ -253,7 +255,7 @@ static class SpellList
             Tier = 2,
             Resistable = true,
             DamageType = DamageTypes.Generic,
-            Damage = (a, t) => 15 + a.Unit.GetStat(Stat.Mind) / 10,
+            Damage = (a, t) => 15 + a.Unit.GetStat(Stat.Mind) / 5,
             OnExecute = (a, t) =>
             {
                 a.CastOffensiveSpell(ArcBolt, t);
@@ -436,13 +438,13 @@ static class SpellList
             OnExecute = (a, t) =>
             {
                 a.CastOffensiveSpell(IceBlast, t);
-                TacticalUtilities.CreateEffect(t.Position, TileEffectType.IcePatch, 1, 2, 10 + a.Unit.GetStat(Stat.Mind) / 5);
+                TacticalUtilities.CreateEffect(t.Position, TileEffectType.IcePatch, 1, 2, 4);
                 TacticalGraphicalEffects.CreateIceBlast(t.Position);
             },
             OnExecuteTile = (a, l) =>
             {
                 a.CastOffensiveSpell(IceBlast, null, l);
-                TacticalUtilities.CreateEffect(l, TileEffectType.IcePatch, 1, 2, 10 + a.Unit.GetStat(Stat.Mind) / 5);
+                TacticalUtilities.CreateEffect(l, TileEffectType.IcePatch, 1, 2, 4);
                 TacticalGraphicalEffects.CreateIceBlast(l);
             },
         };

@@ -1,6 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
 // 2026-11-22: Remove inherited Lizard and Gnoll traits from baseline species defaults.
 // 2026-11-06: Resolve per-character frozen species metadata (spec 40A).
+// 2026-11-28: Tune animal starting ranges and curate requested animal traits.
 // 2026-11-05: Remove Flight from every species baseline at the user's direction.
 // 2026-11-01: Resolve species metadata directly without constructing a randomized dummy Unit (spec 05A7).
 // 2026-11-01: Retire all 90 rejected stat prototypes and reject retired metadata lookups (spec 03B3D).
@@ -878,20 +879,18 @@ static class RaceParameters
             Upkeep = 5f,
             RaceStats = new RaceStats()
             {
-                Strength = new RaceStats.StatRange(14, 22),
-                Dexterity = new RaceStats.StatRange(9, 13),
-                Endurance = new RaceStats.StatRange(17, 26),
+                Strength = new RaceStats.StatRange(10, 16),
+                Dexterity = new RaceStats.StatRange(7, 11),
+                Endurance = new RaceStats.StatRange(11, 16),
                 Mind = new RaceStats.StatRange(6, 12),
-                Will = new RaceStats.StatRange(12, 18),
-                Agility = new RaceStats.StatRange(17, 26),
-                Voracity = new RaceStats.StatRange(19, 27),
-                Stomach = new RaceStats.StatRange(21, 29),
+                Will = new RaceStats.StatRange(8, 12),
+                Agility = new RaceStats.StatRange(12, 18),
+                Voracity = new RaceStats.StatRange(11, 17),
+                Stomach = new RaceStats.StatRange(12, 18),
             },
             RacialTraits = new List<Traits>()
         {
                 Traits.Biter,
-                Traits.PackTactics,
-                Traits.Pounce,
         },
             RaceDescription = "Natives of this realm, the wolves were more than happy for a chance to welcome the newcomers to their bellies. While likely related to their bipedal cousins, the ferals only consider them as familiar smelling food.",
         };
@@ -1204,23 +1203,20 @@ static class RaceParameters
             Upkeep = 2f,
             RaceStats = new RaceStats()
             {
-                Strength = new RaceStats.StatRange(8, 12),
-                Dexterity = new RaceStats.StatRange(6, 8),
+                Strength = new RaceStats.StatRange(6, 9),
+                Dexterity = new RaceStats.StatRange(5, 7),
                 Endurance = new RaceStats.StatRange(8, 12),
                 Mind = new RaceStats.StatRange(4, 6),
                 Will = new RaceStats.StatRange(8, 12),
                 Agility = new RaceStats.StatRange(4, 6),
-                Voracity = new RaceStats.StatRange(16, 24),
-                Stomach = new RaceStats.StatRange(8, 16),
+                Voracity = new RaceStats.StatRange(11, 16),
+                Stomach = new RaceStats.StatRange(6, 10),
             },
             RacialTraits = new List<Traits>()
         {
             Traits.BoggingSlime,
-            Traits.EasyToVore,
-            Traits.Replaceable,
             Traits.Pounce,
             Traits.SoftBody,
-            Traits.SlowMovement
         },
             RaceDescription = "One of the four species of giant slug that can be found in the Realm, the Spring Slugs are rather weak compared to the other giant slugs, though they do have one noteworthy trick; by building up tension in a special organ inside their body and then releasing, the Spring Slugs can fling, or spring(hence the name), themselves across a battlefield. If you notice one arching its \"back,\" get ready to dodge."
         };
@@ -1249,7 +1245,8 @@ static class RaceParameters
             },
             RacialTraits = new List<Traits>()
         {
-            Traits.Resilient,
+            Traits.SlowReflexes,
+            Traits.Hearty,
             Traits.SoftBody,
             Traits.VerySlowMovement,
             Traits.HardSkin
@@ -1283,10 +1280,7 @@ static class RaceParameters
         {
             Traits.Paralyzer,
             Traits.Stinger,
-            Traits.GelatinousBody, // or resilient
             Traits.SoftBody,
-            Traits.SlowMovement,
-            Traits.Toxic
         },
             InnateSpells = new List<SpellTypes>() { SpellTypes.Poison },
             RaceDescription = "One of the four species of giant slug that can be found in the Realm, the Coral Slugs are mostly known for their unique appearance compared to the other slugs and their highly toxic bodies and stingers. Like all giant slugs, they are rather slow, but that makes them no less dangerous."
@@ -1350,7 +1344,7 @@ static class RaceParameters
             Traits.Pounce,
             Traits.SenseWeakness,
             Traits.BladeDance,
-            Traits.LightFrame
+            Traits.Maul,
         },
             RaceDescription = "Despite being native to the warmer, wetter regions of this world, the Mantises can be seen virtually anywhere, and they are not a good sight. In battle, they tend to leap around unpredictably, and those scythe arms aren't just for show. While it's best to avoid them, if battle is inevitable, it's imperative that you maintain as much distance as possible."
         };

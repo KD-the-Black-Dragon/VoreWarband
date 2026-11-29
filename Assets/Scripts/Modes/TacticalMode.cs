@@ -1,4 +1,6 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Pass each side to compact initial deployment placement.
+// 2026-11-28: Reflect the adjacent-enemy ranged restriction in attack previews.
 // 2026-11-23: Track and persist two summon casts per side per battle.
 // 2026-11-20: Reduce automatically scaled battlefield dimensions for small squads.
 // 2026-11-12: Start each battle with an empty tactical unit inspection panel.
@@ -528,7 +530,7 @@ public class TacticalMode : SceneBase
         AttackerLeader = armies[0].LeaderIfInArmy();
         for (int i = 0; i < armies[0].Units.Count; i++)
         {
-            Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.upper, armies[0].Units[i].GetBestRanged() == null), armies[0].Units[i]);
+            Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.upper, armies[0].Units[i].GetBestRanged() == null, armies[0].Side), armies[0].Units[i]);
             units.Add(unit);
             unit.Unit.Side = armies[0].Side;
 			unit.InSight = true; // All units visible by default, for daytime
@@ -540,7 +542,7 @@ public class TacticalMode : SceneBase
             DefenderLeader = armies[1].LeaderIfInArmy();
             for (int i = 0; i < armies[1].Units.Count; i++)
             {
-                Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.lower, armies[1].Units[i].GetBestRanged() == null), armies[1].Units[i]);
+                Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.lower, armies[1].Units[i].GetBestRanged() == null, defenderSide), armies[1].Units[i]);
                 units.Add(unit);
                 unit.Unit.Side = defenderSide;
 				unit.InSight = true; //All units visible by default, for daytime
@@ -552,7 +554,7 @@ public class TacticalMode : SceneBase
         {
             for (int i = 0; i < grabbedGarrison.Count; i++)
             {
-                Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.lower, grabbedGarrison[i].GetBestRanged() == null), grabbedGarrison[i]);
+                Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.lower, grabbedGarrison[i].GetBestRanged() == null, defenderSide), grabbedGarrison[i]);
                 units.Add(unit);
                 unit.Unit.Side = defenderSide;
 				unit.InSight = true; //All units visible by default, for daytime
@@ -2170,7 +2172,7 @@ public class TacticalMode : SceneBase
         ranged = distance > 1;
         if (distance < 1 || actor.Surrendered || target.Surrendered || !target.Targetable) return false;
         var weapon = ranged ? actor.BestRanged : actor.BestMelee;
-        return weapon != null && (!ranged || distance <= weapon.Range);
+        return weapon != null && (!ranged || distance <= weapon.Range && !OpportunityAttacks.HasAdjacentEnemy(actor, actor.Position));
     }
 
     internal void AutoAttack(Actor_Unit actor, Actor_Unit target)
@@ -2223,7 +2225,7 @@ public class TacticalMode : SceneBase
             int weaponDamage = actor.PreviewWeaponDamageAgainstTarget(target, true);
 
             Vec2i pos = target.Position;
-            if (actor.Position.GetNumberOfMovesDistance(target.Position) <= actor.BestRanged.Range && (actor.Position.GetNumberOfMovesDistance(target.Position) > 1 || (actor.BestRanged.Omni && actor.Position.GetNumberOfMovesDistance(target.Position) > 0)))
+            if (!OpportunityAttacks.HasAdjacentEnemy(actor, actor.Position) && actor.Position.GetNumberOfMovesDistance(target.Position) <= actor.BestRanged.Range && (actor.Position.GetNumberOfMovesDistance(target.Position) > 1 || (actor.BestRanged.Omni && actor.Position.GetNumberOfMovesDistance(target.Position) > 0)))
                 target.UnitSprite.DisplayHitPercentage(target.GetAttackChance(actor, true, true), Color.red, weaponDamage);
             else
                 target.UnitSprite.DisplayHitPercentage(target.GetAttackChance(actor, true, true), Color.black, weaponDamage);
@@ -3104,7 +3106,7 @@ public class TacticalMode : SceneBase
                             }
                             break;
                         case 2:
-                            if (SelectedUnit.BestRanged.Range > 1
+                            if (!OpportunityAttacks.HasAdjacentEnemy(SelectedUnit, SelectedUnit.Position) && SelectedUnit.BestRanged.Range > 1
                                     && actor.Position.GetNumberOfMovesDistance(SelectedUnit.Position) > 1
                                     && actor.Position.GetNumberOfMovesDistance(SelectedUnit.Position) <= SelectedUnit.BestRanged.Range)
                             {

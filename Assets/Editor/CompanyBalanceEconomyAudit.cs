@@ -1,4 +1,9 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-28: Measure combat damage and test bounded adaptive force budgets.
+// 2026-11-27: Restore synthetic casualties between calibration battles.
+// 2026-11-27: Compare mobile campaign policies with a synthetic protection allowance.
+// 2026-11-27: Update calendar checks for the two-tier starting contract selection.
+// 2026-11-25: Update existing calendar checks for individual weekly contract refresh.
 // 2026-11-23: Verify smooth late difficulty, recovery offer floor, and road pressure.
 // 2026-11-22: Keep synthetic shopping focused on recruits’ combat specialties.
 // 2026-11-21: Handle encounters that already advance past their summary.
@@ -39,15 +44,17 @@ public static partial class CompanyBalanceAudit
         public int seed, startingGold, startingDay, horizon, targetSize, battles, roadBattles, losses, gearDestroyed, notices, travelActions;
         public int restDays, spentOnGear, spentOnHires, spentOnTreatment, levelUps, earned, revivals;
         public int wagesPaid, upkeepPaid;
+        public double adaptiveMultiplier = 1.2;
         public List<EconomicFight> fights = new List<EconomicFight>();
         public List<EconomicDay> days = new List<EconomicDay>();
     }
     [Serializable] public sealed class EconomicFight
     {
-        public int day, rating, rounds, losses, destroyedGear, gold, injuries, companyCount, enemyCount, enemySapients, enemyAnimals;
+        public int day, rating, rounds, losses, restored, destroyedGear, gold, injuries, companyCount, enemyCount, enemySapients, enemyAnimals;
         public bool road, completed, ended;
         public int calendarAgeDays;
         public double companyPower, enemyPower, calendarPressure;
+        public double cumulativeDamageRatio, lostMercenaryPowerRatio, adaptiveBefore, adaptiveAfter;
     }
     [Serializable] public sealed class EconomicReport
     {
@@ -98,6 +105,16 @@ public static partial class CompanyBalanceAudit
             "Recovery thresholds, elective advancement, shopping and selection policies are specified by each policy name. " +
             "Day 90 is recorded inside each 180-day history. Survival at either cutoff is censored, not proof of sustainability. " +
             "Calendar curve comparisons preserve the production curve through enrolled day 100, then scale only the additional pressure accumulated after that day." };
+        if (Environment.GetCommandLineArgs().Contains("-balanceAdaptive"))
+            economicReport.assumptions += " Experimental adaptive contract budget: starts at 120%, changes +5% for <20% cumulative damage, -5% for >=75% damage or a mercenary loss, -15% for >=30% mercenary power lost, bounded at 80% and the requested ceiling. Rating-1 contracts and road battles do not update it; existing enemy forces are not regenerated. Damage evidence can include overkill and temporary HP. These assumptions are not player rules. An optional relative floor uses active company power; it is an additional experimental setting.";
+        int shieldPercent = IntArgument("-balanceCompanyShield", 0);
+        if (shieldPercent < 0 || shieldPercent > 50) throw new ArgumentOutOfRangeException("Synthetic company protection must be 0–50 percent.");
+        if (shieldPercent > 0) economicReport.assumptions += " Sensitivity only: company units receive a one-time " + shieldPercent + "% HP shield each battle; this is not human retreat behavior.";
+        int enemyBoost = IntArgument("-balanceEnemyBoost", 0);
+        if (enemyBoost < 0 || enemyBoost > 10) throw new ArgumentOutOfRangeException("Synthetic enemy rating boost must be 0–10.");
+        if (enemyBoost > 0) economicReport.assumptions += " Synthetic candidate: contract enemy generation temporarily uses rating +" + enemyBoost + " except for rating 1; quoted rating, reward and XP remain unchanged. This does not modify player builds.";
+        if (Environment.GetCommandLineArgs().Contains("-balanceRestoreLosses"))
+            economicReport.assumptions += " Synthetic casualty restoration returns lost deployed members and their pre-battle equipment after recording the real outcome, including undoing company endings caused by battle. Surviving members keep injuries and XP; restored members revert to pre-battle condition. This removes permanent losses and replacement costs from the campaign model.";
         economicReport.startingGold = (int)G(T("CompanyEconomy"), "StartingGold");
         economicReport.initialUpkeep = (int)G(T("CompanyEconomy"), "InitialUpkeep");
         economicReport.weeklyUpkeepIncrease = (int)G(T("CompanyEconomy"), "WeeklyUpkeepIncrease");
@@ -123,13 +140,13 @@ public static partial class CompanyBalanceAudit
         var calendarCurves = (curvesArgument == null ? "current" : curvesArgument).Split(',');
         foreach (string curve in calendarCurves)
             CalendarPressureCurveTransform(curve); // Validate names before starting any synthetic history.
-        var policies = new[] { "balanced", "basic-all", "favorite-veteran", "gear-first", "grow", "conservative", "risky", "bank-levels", "leader-only", "slow-field", "tour", "role-ranged", "role-magic", "role-melee" };
+        var policies = new[] { "balanced", "mobile-balanced", "basic-all", "favorite-veteran", "gear-first", "grow", "conservative", "risky", "bank-levels", "leader-only", "slow-field", "tour", "role-ranged", "role-magic", "role-melee" };
         string only = StringArgument("-balancePolicy");
         foreach (int seed in Enumerable.Range(first, count))
             foreach (string curve in calendarCurves)
                 foreach (string policy in policies.Where(name => only == null || only.Split(',').Contains(name)))
             {
-                int policyHorizon = new[] { "balanced", "risky", "bank-levels", "leader-only" }.Contains(policy) ? horizon : Math.Min(90, horizon);
+                int policyHorizon = new[] { "balanced", "mobile-balanced", "risky", "bank-levels", "leader-only" }.Contains(policy) ? horizon : Math.Min(90, horizon);
                 int defaultTargetSize = policy == "leader-only" ? 1 : policy == "grow" ? 5 : 3;
                 int targetSize = rosterOverride > 0 ? rosterOverride : defaultTargetSize;
                 var row = new EconomicHistory { policy = policy, calendarCurve = curve, seed = seed, horizon = policyHorizon, targetSize = targetSize,
@@ -389,15 +406,16 @@ public static partial class CompanyBalanceAudit
         EconomicCheck((int)G(state, "CompanyRulesVersion") == 7 && (int)G(state, "CalendarDifficultyStartDay") == 0,
             "New campaigns enroll on their first day using the current difficulty rules");
         var town = L(state, "Towns").Cast<object>().Single(t => (int)G(t, "Tile") == (int)G(state, "Position"));
-        EconomicCheck((int)C(contracts, "OfferRating", state, 0, day100, 0.0, 20) == 3 &&
-            (int)C(contracts, "OfferRating", state, 0, day150, 0.0, 20) == 7,
+        EconomicCheck((int)C(contracts, "OfferRating", state, 0, day100, 0.0, 20) == 4 &&
+            (int)C(contracts, "OfferRating", state, 0, day150, 0.0, 20) == 8,
             "The easiest new offer gains half of calendar pressure, rounded down");
         var initial = L(state, "Contracts").Cast<object>().Where(c => (string)G(c, "TownId") == Id(town)).ToArray();
         int openingMin = (int)G(contracts, "OpeningTargetMinDistance"), openingMax = (int)G(contracts, "OpeningTargetMaxDistance");
         int[] openingTargets = initial.Select(c => (int)G(c, "Tile")).ToArray();
-        EconomicCheck(initial.Length == 3 && initial.All(c => (int)G(c, "Rating") == 1 && (int)G(c, "DifficultyRevision") == 1 &&
+        EconomicCheck(initial.Length == 4 && initial.Count(c => (int)G(c, "Rating") == 1) == 2 &&
+            initial.Count(c => (int)G(c, "Rating") == 2) == 2 && initial.All(c => (int)G(c, "DifficultyRevision") == 1 &&
             (int)G(c, "CalendarAgeDays") == 0 && (double)G(c, "CalendarPressure") == 0),
-            "The opening town offers exactly three rating-one contracts with zero-pressure provenance");
+            "The opening town offers two rating-one and two rating-two contracts");
         EconomicCheck(initial.All(c => (int)C(contracts, "Distance", state, (int)G(c, "Tile"), (int)G(town, "Tile")) >= openingMin &&
             (int)C(contracts, "Distance", state, (int)G(c, "Tile"), (int)G(town, "Tile")) <= openingMax) &&
             openingTargets.SelectMany((a, i) => openingTargets.Skip(i + 1).Select(b => (int)C(contracts, "Distance", state, a, b)))
@@ -406,23 +424,24 @@ public static partial class CompanyBalanceAudit
         var accepted = initial[0]; S(accepted, "Status", Enum.Parse(G(accepted, "Status").GetType(), "Active"));
         int acceptedRating = (int)G(accepted, "Rating"), acceptedReward = (int)G(accepted, "Reward");
         double acceptedPower = (double)G(accepted, "Power"); var acceptedEnemies = L(accepted, "EnemyIds").Cast<string>().ToArray();
-        S(state, "ElapsedDays", 28); S(town, "ContractRefreshDay", 0); C(contracts, "EnsureTown", state, town);
+        S(state, "ElapsedDays", 28); S(town, "ContractRefreshDay", 1); C(contracts, "EnsureTown", state, town);
         var refreshed = L(state, "Contracts").Cast<object>().Where(c => (string)G(c, "TownId") == Id(town) &&
             G(c, "Status").ToString() == "Offered").ToArray();
-        EconomicCheck(refreshed.Length > 0 && refreshed.All(c => (int)G(c, "CalendarAgeDays") == 28 &&
-            Math.Abs((double)G(c, "CalendarPressure") - day28) < .000001 && (int)G(c, "DifficultyRevision") == 1),
-            "Refreshed offers record the exact calendar age, pressure and rules revision");
+        EconomicCheck(refreshed.Length == 4 && refreshed.Count(c => (int)G(c, "CalendarAgeDays") == 28 &&
+            Math.Abs((double)G(c, "CalendarPressure") - day28) < .000001 && (int)G(c, "DifficultyRevision") == 1) == 1 &&
+            refreshed.Count(c => (int)G(c, "CalendarAgeDays") == 0) == 3,
+            "A weekly refresh adds one offer and preserves existing offers");
         EconomicCheck((int)G(accepted, "Rating") == acceptedRating && (int)G(accepted, "Reward") == acceptedReward &&
             (double)G(accepted, "Power") == acceptedPower && L(accepted, "EnemyIds").Cast<string>().SequenceEqual(acceptedEnemies),
             "A refresh does not rewrite an accepted contract, its quote or deferred roster state");
         var postOpening = Fresh(40602, new[] { 0, 1, 2 }, 1, 1, false);
-        S(postOpening, "ContractsCompleted", 3); S(postOpening, "Reputation", 3);
+        S(postOpening, "ContractsCompleted", 2); S(postOpening, "Reputation", 3);
         var postOpeningTown = L(postOpening, "Towns").Cast<object>().Single(t => (int)G(t, "Tile") == (int)G(postOpening, "Position"));
-        S(postOpeningTown, "ContractRefreshDay", 0); C(contracts, "EnsureTown", postOpening, postOpeningTown);
+        S(postOpening, "ElapsedDays", 7); S(postOpeningTown, "ContractRefreshDay", 1); C(contracts, "EnsureTown", postOpening, postOpeningTown);
         var postOpeningOffers = L(postOpening, "Contracts").Cast<object>().Where(c => (string)G(c, "TownId") == Id(postOpeningTown) &&
             G(c, "Status").ToString() == "Offered").ToArray();
-        EconomicCheck(postOpeningOffers.Length == 4 && postOpeningOffers.All(c => (int)G(c, "Rating") == 2),
-            "After three contract victories, a fresh eligible pool begins at rating two");
+        EconomicCheck(postOpeningOffers.Length == 4 && postOpeningOffers.Count(c => (int)G(c, "CalendarAgeDays") == 7 && (int)G(c, "Rating") == 2) == 1,
+            "A weekly offer after the opening begins at rating two while older offers remain");
         S(postOpening, "Reputation", 0);
         EconomicCheck((int)C(contracts, "MinimumOfferRatingForState", postOpening, 0.0, 1) == 1,
             "The opening progression does not bypass the player's reputation ceiling after reputation loss");
@@ -433,12 +452,12 @@ public static partial class CompanyBalanceAudit
             "Difficulty epoch and generated-offer provenance survive save/resume");
 
         var generationTimer = Stopwatch.StartNew();
-        S(state, "ElapsedDays", 1000); S(town, "ContractRefreshDay", 0); C(contracts, "EnsureTown", state, town);
+        S(state, "ElapsedDays", 1000); S(town, "ContractRefreshDay", 1); C(contracts, "EnsureTown", state, town);
         generationTimer.Stop(); economicReport.lateOfferRefreshMilliseconds = generationTimer.ElapsedMilliseconds;
         var lateOffers = L(state, "Contracts").Cast<object>().Where(c => (string)G(c, "TownId") == Id(town) &&
             G(c, "Status").ToString() == "Offered").ToArray();
-        EconomicCheck(lateOffers.Length > 0 && lateOffers.All(c => (int)G(c, "CalendarAgeDays") == 1000 &&
-            Math.Abs((double)G(c, "CalendarPressure") - day1000) < .000001) && lateOffers.Max(c => (int)G(c, "Rating")) > 100,
+        EconomicCheck(lateOffers.Length > 0 && lateOffers.Any(c => (int)G(c, "CalendarAgeDays") == 1000 &&
+            Math.Abs((double)G(c, "CalendarPressure") - day1000) < .000001 && (int)G(c, "Rating") > 100),
             "Synthetic day-1000 offer refresh produces valid high-pressure contracts and records bounded provenance");
         WriteEconomy();
 
@@ -658,7 +677,7 @@ public static partial class CompanyBalanceAudit
             upkeep = (int)C(T("CompanyEconomy"), "Upkeep", state), upkeepDebt = (int)G(state, "UpkeepDebt"),
             wages = members.Sum(c => (int)C(T("CompanyEconomy"), "Wage", state, c)), debt = members.Sum(c => (int)G(c, "Debt")),
             members = members.Length, levels = members.Sum(c => U(c).Level), contracts = (int)G(state, "ContractsCompleted"),
-            losses = L(state, "Memorial").Count, reputation = (int)G(state, "Reputation"), hp = members.Sum(c => U(c).Health),
+            losses = Environment.GetCommandLineArgs().Contains("-balanceRestoreLosses") ? row.losses : L(state, "Memorial").Count, reputation = (int)G(state, "Reputation"), hp = members.Sum(c => U(c).Health),
             maxHp = members.Sum(c => U(c).MaxHealth), injuries = members.Sum(c => L(U(c), "Injuries").Count),
             oldInjuries = OldCount(state), power = (double)C(T("CompanyPower"), "Force", (object)members.Select(U).ToArray()),
             calendarPressure = (double)C(T("CompanyContracts"), "CalendarPressure", state),
@@ -747,14 +766,14 @@ public static partial class CompanyBalanceAudit
                     {
                         C(T("CompanyContracts"), "Accept", state, objective);
                         // Efficient policies can batch a second nearby objective into the outing.
-                        if (row.policy == "balanced" || row.policy == "gear-first")
+                        if (row.policy == "balanced" || row.policy == "gear-first" || row.policy == "mobile-balanced")
                         {
                             var second = eligible.FirstOrDefault(c => !ReferenceEquals(c, objective));
                             if (second != null) C(T("CompanyContracts"), "Accept", state, second);
                         }
                     }
                 }
-                if (objective == null && town != null && row.policy == "tour")
+                if (objective == null && town != null && (row.policy == "tour" || row.policy == "mobile-balanced"))
                     travelTown = L(state, "Towns").Cast<object>().Where(t => Id(t) != Id(town))
                         .OrderBy(t => Math.Abs((int)G(t, "Tile") % (int)G(state, "Width") - position % (int)G(state, "Width")) +
                             Math.Abs((int)G(t, "Tile") / (int)G(state, "Width") - position / (int)G(state, "Width")))
@@ -795,7 +814,27 @@ public static partial class CompanyBalanceAudit
                 G(c, "Status").ToString() == "Active" && (int)G(c, "Tile") == next);
             if (reached != null)
             {
-                C(T("CompanyBattleSession"), "Prepare", state, reached);
+                int quotedRating = (int)G(reached, "Rating");
+                int bonus = IntArgument("-balanceEnemyBoost", 0);
+                try
+                {
+                    if (quotedRating > 1 && bonus > 0) S(reached, "Rating", checked(quotedRating + bonus));
+                    if (quotedRating > 1 && Environment.GetCommandLineArgs().Contains("-balanceAdaptive"))
+                    {
+                        double basis = (double)C(T("CompanyContracts"), "Budget", quotedRating);
+                        int relativeFloor = IntArgument("-balanceRelativeFloor", 0);
+                        if (relativeFloor > 0)
+                        {
+                            var activeIds = new HashSet<string>(L(state, "Members").Cast<object>().Where(m => !(bool)G(m, "Reserve")).Select(m => (string)G(m, "CharacterId")));
+                            var activeUnits = Members(state).Where(c => activeIds.Contains(Id(c))).Take(8).Select(U).ToArray();
+                            double activePower = (double)C(T("CompanyPower"), "Force", (object)activeUnits);
+                            basis = Math.Max(basis, activePower * relativeFloor / 100.0);
+                        }
+                        S(T("CompanyContracts"), "ForceBudgetAuditOverride", (double?)(basis * row.adaptiveMultiplier));
+                    }
+                    C(T("CompanyBattleSession"), "Prepare", state, reached);
+                }
+                finally { S(reached, "Rating", quotedRating); S(T("CompanyContracts"), "ForceBudgetAuditOverride", null); }
                 S(G(state, "Battle"), "ReturnTile", position); S(G(state, "Battle"), "PositionCommitted", true);
             }
             else C(T("CompanyRoadEvents"), "AfterTravel", state, position);
@@ -849,7 +888,7 @@ public static partial class CompanyBalanceAudit
                 row.spentOnTreatment += before - (int)G(state, "Gold");
             }
             int reserve = (int)C(T("CompanyEconomy"), "Upkeep", state) + Members(state).Sum(c => (int)C(T("CompanyEconomy"), "Wage", state, c));
-            if (row.policy == "gear-first" || row.policy == "favorite-veteran") EconomicWeapon(state, person, catalog, reserve, row);
+            if (row.policy == "gear-first" || row.policy == "favorite-veteran" || row.policy == "mobile-balanced") EconomicWeapon(state, person, catalog, reserve, row);
             for (int slot = 0; slot < 4; slot++)
             {
                 int oldTier = U(person).Items[slot] == null ? 0 : (int)G(C(T("CompanyEquipment"), "Find", (string)G(U(person).Items[slot], "CompanyDefinitionId")), "Tier");
@@ -901,6 +940,45 @@ public static partial class CompanyBalanceAudit
         while (previous[step] != source) { step = previous[step]; if (step < 0) throw new InvalidOperationException("No travel path"); }
         return step;
     }
+    static int RestoreSyntheticLosses(object result, object before)
+    {
+        var resultMembers = L(result, "Members");
+        var resultCharacters = L(result, "Characters");
+        var inventory = L(result, "Inventory");
+        var restoredIds = new HashSet<string>();
+        foreach (var member in L(before, "Members").Cast<object>())
+        {
+            string id = (string)G(member, "CharacterId");
+            var current = resultCharacters.Cast<object>().FirstOrDefault(c => Id(c) == id);
+            bool stillMember = resultMembers.Cast<object>().Any(m => (string)G(m, "CharacterId") == id);
+            if (stillMember && current != null && !U(current).Digested) continue;
+            var replacement = L(before, "Characters").Cast<object>().Single(c => Id(c) == id);
+            var unit = U(replacement);
+            for (int slot = 0; slot < unit.Items.Length; slot++)
+            {
+                var item = unit.Items[slot];
+                if (item == null) continue;
+                var existing = inventory.Cast<Item>().FirstOrDefault(candidate => candidate.CompanyInstanceId == item.CompanyInstanceId);
+                if (existing == null) inventory.Add(item); else unit.Items[slot] = existing;
+            }
+            if (current == null) resultCharacters.Add(replacement);
+            else resultCharacters[resultCharacters.IndexOf(current)] = replacement;
+            if (!stillMember) resultMembers.Add(member);
+            restoredIds.Add(id);
+        }
+        if (restoredIds.Count == 0) return 0;
+        var memorial = L(result, "Memorial");
+        for (int i = memorial.Count - 1; i >= 0; i--)
+            if (restoredIds.Contains((string)G(memorial[i], "CharacterId"))) memorial.RemoveAt(i);
+        if ((bool)G(result, "Ended"))
+        {
+            S(result, "Ended", false); S(result, "EndReason", null);
+            S(result, "EndingKind", null); S(result, "EndingId", null);
+        }
+        C(result, "Validate");
+        return restoredIds.Count;
+    }
+
     static IEnumerator EconomicBattle(object state, EconomicHistory row)
     {
         int number = ++row.battles;
@@ -908,6 +986,9 @@ public static partial class CompanyBalanceAudit
         File.WriteAllBytes(Path.Combine(row.folder, "battle-" + number + "-initial.bin"), Encode(state));
         int beforeGold = (int)G(state, "Gold"), beforeLosses = L(state, "Memorial").Count;
         var original = Members(state);
+        string leaderId = (string)G(state, "LeaderId");
+        var originalMercPower = original.Where(c => Id(c) != leaderId).ToDictionary(Id, c => (double)C(T("CompanyPower"), "Force", (object)new[]{U(c)}));
+        var restorationSource = Environment.GetCommandLineArgs().Contains("-balanceRestoreLosses") ? Clone(state) : null;
         var fight = new EconomicFight { day = (int)G(state, "ElapsedDays"),
             rating = (int)C(T("CompanyBattleSession"), "Rating", state, G(state, "Battle")),
             road = G(G(state, "Battle"), "RoadEventId") != null,
@@ -936,6 +1017,13 @@ public static partial class CompanyBalanceAudit
         fight.enemyPower = (double)C(T("CompanyPower"), "Force", (object)enemies.Select(U).ToArray()); var session = Activator.CreateInstance(T("CompanyBattleSession"), Flags, null, new[] { (object)view, state }, null);
         S(view, "state", state); S(view, "saveDirectory", Path.Combine(report.directory, (string)G(state, "Id")));
         C(session, "Start"); var mode = gm.TacticalMode;
+        var companyActors = L(mode, "units").Cast<Actor_Unit>().Where(a => a.Unit.Side == 0).ToArray();
+        int startingMaxHp = companyActors.Sum(a => a.Unit.MaxHealth);
+        fight.adaptiveBefore = row.adaptiveMultiplier;
+        int shieldPercent = IntArgument("-balanceCompanyShield", 0);
+        if (shieldPercent > 0)
+            foreach (var actor in L(mode, "units").Cast<Actor_Unit>().Where(a => a.Unit.Side == 0))
+                actor.Unit.SetBarrier(actor.Unit.Barrier + (int)Math.Ceiling(actor.Unit.MaxHealth * shieldPercent / 100.0));
         foreach (var camera in Resources.FindObjectsOfTypeAll<Camera>()) camera.enabled = false;
         foreach (var renderer in Resources.FindObjectsOfTypeAll<UnityEngine.Tilemaps.TilemapRenderer>()) renderer.enabled = false;
         S(mode, "AIAttacker", true); S(mode, "AIDefender", true); S(mode, "IsPlayerTurn", false);
@@ -944,6 +1032,15 @@ public static partial class CompanyBalanceAudit
         if (result == null) throw new InvalidOperationException("Native economic battle did not settle");
         row.earned += Math.Max(0, (int)G(result, "Gold") - beforeGold);
         var afterMembers = new HashSet<string>(Members(result).Select(Id));
+        double mercPower = originalMercPower.Values.Sum();
+        fight.lostMercenaryPowerRatio = mercPower > 0 ? originalMercPower.Where(p => !afterMembers.Contains(p.Key)).Sum(p => p.Value) / mercPower : 0;
+        fight.cumulativeDamageRatio = startingMaxHp > 0 ? companyActors.Sum(a => (int)G(G(a, "Evidence"), "DamageReceived")) / (double)startingMaxHp : 0;
+        if (Environment.GetCommandLineArgs().Contains("-balanceAdaptive") && !fight.road && fight.rating > 1)
+        {
+            double change = fight.lostMercenaryPowerRatio >= .30 ? -.15 : fight.lostMercenaryPowerRatio > 0 || fight.cumulativeDamageRatio >= .75 ? -.05 : fight.cumulativeDamageRatio < .20 ? .05 : 0;
+            row.adaptiveMultiplier = Math.Max(.8, Math.Min(IntArgument("-balanceAdaptiveCeiling", 130) / 100.0, row.adaptiveMultiplier + change));
+        }
+        fight.adaptiveAfter = row.adaptiveMultiplier;
         row.gearDestroyed += original.Where(c => !afterMembers.Contains(Id(c))).Sum(c => (int)C(T("CompanyEquipment"), "GearPrice", U(c)));
         row.losses += L(result, "Memorial").Count - beforeLosses;
         fight.rounds = (int)G(mode, "currentTurn"); fight.losses = L(result, "Memorial").Count - beforeLosses;
@@ -955,6 +1052,7 @@ public static partial class CompanyBalanceAudit
             (string)G(c, "Id") == (string)G(G(result, "Battle"), "ContractId") && G(c, "Status").ToString() == "Completed");
         fight.injuries = Members(result).Sum(c => L(U(c), "Injuries").Count);
         row.fights.Add(fight);
+        if (restorationSource != null) fight.restored = RestoreSyntheticLosses(result, restorationSource);
         if (G(G(result, "Battle"), "Phase").ToString() == "Summary")
             C(T("CompanyBattleSession"), "Acknowledge", result);
         if (!(bool)G(result, "Ended") && G(G(result, "Battle"), "Phase").ToString() == "Revival")

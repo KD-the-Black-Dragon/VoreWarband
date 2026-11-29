@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Increase early vore odds and restrict Opossum to half health or lower.
+// 2026-11-28: Restrict ranged attacks when engaged, adjust vore odds and allow movement through ice.
+// 2026-11-28: Flatten weapon-stat scaling and add two rescued-graze strengths.
 // 2026-11-23: Enforce the shared summon limit before paying for a spell.
 // 2026-11-21: Resolve Vindication strikes with ordinary weapon armor and fractional damage handling.
 // 2026-11-21: Add editor-only switches for isolated combat balance experiments.
@@ -1209,7 +1212,7 @@ public class Actor_Unit
     {
         double damage;
         // Keep animal natural attacks at their existing baseline until their own balance pass.
-        int statScale = WarbandStats.IsAnimal(Unit) ? 60 : 30;
+        int statScale = 60;
         if (ranged)
         {
             float damageScalar = Unit.TraitBoosts.Outgoing.RangedDamage * target.Unit.TraitBoosts.Incoming.RangedDamage * WarbandStats.WeaponSpecialty(Unit, true);
@@ -1799,6 +1802,7 @@ public class Actor_Unit
 
     public bool Attack(Actor_Unit target, bool ranged, bool forceBite = false, float damageMultiplier = 1, bool canKill = true, bool canRecurse = true, bool opportunity = false)
     {
+        if (ranged && OpportunityAttacks.HasAdjacentEnemy(this, Position)) return false;
         bool freeAttack = opportunity || OpportunityAttacks.Resolving;
         if (freeAttack && (!OpportunityAttacks.CanAct(this) || !OpportunityAttacks.CanAct(target))) return false;
         if (Surrendered || target == null || target.Surrendered && !forceBite) return false;
@@ -1857,7 +1861,7 @@ public class Actor_Unit
                 float resolvedChance;
                 int result = ResolveWeaponHit(target, true, out resolvedChance);
                 CompanyPostBattleTraits.RecordIncomingAttack(target, freeAttack);
-                grazebool = result == 3; critbool = result == 2;
+                grazebool = result >= 3; critbool = result == 2;
                 damageMultiplier *= ResultDamageMultiplier(target, result);
                 double exactDamage = WeaponDamagePrecise(target, true, multiplier: damageMultiplier);
                 int damage = (int)Math.Floor(exactDamage);
@@ -1871,7 +1875,7 @@ public class Actor_Unit
                 }
                 State.GameManager.SoundManager.PlaySwing(this);
                 bool wasDowned = target.Unit.Downed;
-                if (target.Defend(this, ref damage, true, out float chance, canKill, result != 0, resolvedChance, result != 3, exactDamage))
+                if (target.Defend(this, ref damage, true, out float chance, canKill, result != 0, resolvedChance, result < 3, exactDamage))
                 {
                     CompanyPostBattleTraits.RecordDamageDealt(this, true, Mathf.Min(damage, remainingHealth));
                     if (!wasDowned && target.Unit.Downed) CompanyPostBattleTraits.RecordDownedBy(this, true, false);
@@ -1958,7 +1962,7 @@ public class Actor_Unit
                 float resolvedChance;
                 int result = ResolveWeaponHit(target, false, out resolvedChance);
                 CompanyPostBattleTraits.RecordIncomingAttack(target, freeAttack);
-                grazebool = result == 3; critbool = result == 2;
+                grazebool = result >= 3; critbool = result == 2;
                 damageMultiplier *= ResultDamageMultiplier(target, result);
                 double exactDamage = WeaponDamagePrecise(target, false, multiplier: damageMultiplier, forceBite: forceBite, opportunity: freeAttack);
                 int damage = (int)Math.Floor(exactDamage);
@@ -1995,7 +1999,7 @@ public class Actor_Unit
                     if (!freeAttack && !Surrendered && SelfPrey == null) Movement = movementholder; // Do not revive incapacitated attackers.
                 }
                 bool wasDowned = target.Unit.Downed;
-                if (target.Defend(this, ref damage, false, out float chance, canKill, result != 0, resolvedChance, result != 3, exactDamage))
+                if (target.Defend(this, ref damage, false, out float chance, canKill, result != 0, resolvedChance, result < 3, exactDamage))
                 {
                     CompanyPostBattleTraits.RecordDamageDealt(this, false, Mathf.Min(damage, remainingHealth));
                     if (!wasDowned && target.Unit.Downed) CompanyPostBattleTraits.RecordDownedBy(this, false, false);
@@ -2506,6 +2510,8 @@ public class Actor_Unit
         float preyWill = preyStrength;
         float attackerScore = predVoracity * (attacker.Unit.HealthPct + 1) * (30 + attacker.BodySize()) / 16 / (1 + 2 * Mathf.Pow(attacker.PredatorComponent.UsageFraction, 2));
         float defenderHealthPct = Unit.HealthPct;
+        // Healthy prey remain harder to swallow, but are no longer nearly immune at high HP.
+        attackerScore *= 1f + 1.5f * Mathf.Clamp01(defenderHealthPct);
         float defenderScore = 20 + (2 * (preyStrength + 2 * preyWill) * defenderHealthPct * defenderHealthPct * ((10 + BodySize()) / 2));
 
         if (Unit.GetStatusEffect(StatusEffectType.WillingPrey) != null || Unit.GetStatusEffect(StatusEffectType.Sleeping) != null)
@@ -2803,7 +2809,10 @@ public class Actor_Unit
             if (completing) reactions.Finish(true);
             return false;
         }
-        int cost = Unit.HasTrait(Traits.Flight) ? 1 : TacticalTileInfo.TileCost(new Vec2(destination.x, destination.y));
+        var destinationTile = new Vec2(destination.x, destination.y);
+        bool ice = !Unit.HasTrait(Traits.Flight) && TacticalTileInfo.IsIce(destinationTile);
+        if (ice && (MovedThisTurn || Movement <= 0)) { if (completing) reactions.Finish(true); return false; }
+        int cost = ice ? Movement : Unit.HasTrait(Traits.Flight) ? 1 : TacticalTileInfo.TileCost(destinationTile, this);
         bool open = TacticalUtilities.OpenTile(destination, this);
         bool transit = Movement > 1 && (Unit.HasTrait(Traits.Flight) ||
             (TacticalUtilities.PassableOpenTile(destination, this) && (Unit.HasTrait(Traits.PassThrough) ||
@@ -3259,7 +3268,7 @@ public class Actor_Unit
             StatusEffect eff = Unit.GetStatusEffect(StatusEffectType.Agony);
             eff.Strength += modifiedDamage * 0.35f;
         }
-        if ((State.Rand.NextDouble() > Unit.HealthPct))
+        if (modifiedDamage > 0 && Unit.HealthPct <= .5f && (State.Rand.NextDouble() > Unit.HealthPct))
         {
             if (Unit.HasTrait(Traits.Cowardly))
             {
@@ -3442,13 +3451,16 @@ public class Actor_Unit
     public float GrazeCheck(Actor_Unit actor, Actor_Unit target)
     { return 0; } // Legacy caller compatibility: grazes no longer have a separate stat chance.
 
-    // 0 miss, 1 normal hit, 2 critical, 3 rescued graze. No intermediate feedback.
+    // 0 miss, 1 normal hit, 2 critical, 3 graze, 4 light graze. No intermediate feedback.
     int ResolveWeaponHit(Actor_Unit target, bool ranged, out float chance)
     {
         chance = target.GetAttackChance(this, ranged);
         int result;
         if (State.Rand.NextDouble() >= chance)
-            result = chance >= .51f && (Unit.HasTrait(Traits.KeenEye) || State.Rand.NextDouble() < chance) ? 3 : 0;
+        {
+            if (Unit.HasTrait(Traits.KeenEye) || State.Rand.NextDouble() < chance) result = 3;
+            else result = State.Rand.NextDouble() < chance ? 4 : 0;
+        }
         else
         {
             float critical = CritCheck(this, target);
@@ -3462,8 +3474,8 @@ public class Actor_Unit
     }
     internal float ResultDamageMultiplier(Actor_Unit target, int result)
     {
-        if (result == 3)
-            return Config.GrazeDamageMod * Unit.TraitBoosts.Outgoing.GrazeDamageMult *
+        if (result == 3 || result == 4)
+            return (result == 4 ? Config.GrazeDamageMod * .5f : Config.GrazeDamageMod) * Unit.TraitBoosts.Outgoing.GrazeDamageMult *
                 target.Unit.TraitBoosts.Incoming.GrazeDamageMult *
                 TagConditionChecker.ApplyTagEffect(Unit, target.Unit, UnitTagModifierEffect.GrazeDamageMult);
         if (result == 2)

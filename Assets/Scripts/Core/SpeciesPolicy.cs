@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-28: Include every enabled animal in the summon pool; curate slugs, wolves and mantises.
 // 2026-10-30: Approved species, explicit roles and global generation preferences (spec 03A1).
 // 2026-10-30: Make new copies, spawns and forms explicit policy uses; preserve restoration separately (spec 03A2).
 // 2026-10-30: Expose permanent retirement separately from approval and player preferences (spec 03B1).
@@ -25,7 +26,12 @@ internal static class SpeciesPolicy
         { Race.Avians, SpeciesKind.Sapient },
         { Race.Lizards, SpeciesKind.Sapient },
         { Race.Gnolls, SpeciesKind.Sapient },
-        { Race.SpitterSlugs, SpeciesKind.Animal }
+        { Race.SpitterSlugs, SpeciesKind.Animal },
+        { Race.SpringSlugs, SpeciesKind.Animal },
+        { Race.RockSlugs, SpeciesKind.Animal },
+        { Race.CoralSlugs, SpeciesKind.Animal },
+        { Race.FeralWolves, SpeciesKind.Animal },
+        { Race.Mantis, SpeciesKind.Animal }
     };
     private static readonly Dictionary<Race, bool> PlayerChoices = new Dictionary<Race, bool>();
 

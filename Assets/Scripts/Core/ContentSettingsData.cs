@@ -1,4 +1,7 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-28: Increase critical hit damage for the revised combat balance.
+// 2026-11-28: Lock revised critical and graze damage multipliers.
+// 2026-11-25: Lock ally regurgitation and provide a digestion grace turn.
 // 2026-10-30: Separate content-setting defaults and preference loading from menu widgets (spec 02A).
 // 2026-10-30: Lock retired settings to code defaults; persist only retained preferences (spec 02C).
 // 2026-10-30: Route species preferences through the approved roster (spec 03A1).
@@ -130,7 +133,6 @@ internal static class ContentSettingsData
     {
         "FurryHandsAndFeet",
         "FurryFluff",
-        "FriendlyRegurgitation",
         "HairMatchesFur",
         "MaleHairForFemales",
         "FemaleHairForMales",
@@ -213,7 +215,7 @@ internal static class ContentSettingsData
         world.AbsorbRamp = 0;
         world.DigestionCap = 0;
         world.DigestionFlatDmg = 0;
-        world.DigestionGraceTurns = 0;
+        world.DigestionGraceTurns = 1;
         world.SurrenderedPredEscapeMult = 1;
         world.SurrenderedPredAutoRegur = 1f;
         world.ArmyMP = 3;
@@ -264,9 +266,9 @@ internal static class ContentSettingsData
         world.NightStrategicSightReduction = 1;
         world.DayNightMonsterMovemnt = Config.DayNightMovemntType.Off;
         world.BaseCritChance = .05f;
-        world.CritDamageMod = 1.5f;
+        world.CritDamageMod = 2.5f;
         world.BaseGrazeChance = .10f;
-        world.GrazeDamageMod = .30f;
+        world.GrazeDamageMod = .50f;
         if (world.SpawnerInfo == null)
             world.ResetSpawnerDictionary();
         foreach (Race race in Enum.GetValues(typeof(Race)))

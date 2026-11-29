@@ -1,4 +1,5 @@
-﻿// Modified for the VoreWar mercenary-company conversion.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-25: Show compact injury names and status entries.
 // 2026-11-12: Show only the accumulated-damage status name in tactical inspection.
 // 2026-11-12: Clear invalid tactical inspection state instead of displaying stale units.
 // 2026-11-04: Apply approved injury tiers, base-STR HP, healing ceilings and recovery rules (spec 33).
@@ -571,10 +572,17 @@ public class InfoPanel
                 else
                     sb.AppendLine("Traits:\n" + traits);
             }
-            if (unit.Injuries.Count > 0) sb.AppendLine("Injuries:\n" + string.Join("\n", unit.Injuries.Select(CompanyInjuries.Description).ToArray()));
+            bool compact = TacticalHudView.IsTacticalPanel(UnitInfoPanel);
+            if (unit.Injuries.Count > 0 || CompanyInjuries.DamageTier(unit) > 0)
+            {
+                if (compact) sb.Append("<size=70%>");
+                sb.AppendLine("Injuries:");
+                if (CompanyInjuries.DamageTier(unit) > 0) sb.AppendLine(CompanyInjuries.DamageName(unit));
+                foreach (var injury in unit.Injuries) sb.AppendLine(CompanyInjuries.Name(injury));
+                if (compact) sb.Append("</size>");
+            }
             StringBuilder sbSecond = new StringBuilder();
             sbSecond.AppendLine("Status:");
-            if (CompanyInjuries.DamageTier(unit) > 0) sbSecond.AppendLine(CompanyInjuries.DamageName(unit));
             if (unit.HasTrait(Traits.Frenzy) && unit.EnemiesDigestedThisBattle > 0)
                 sbSecond.AppendLine($"Frenzy ({unit.EnemiesDigestedThisBattle})");
             if (unit.HasTrait(Traits.Growth) && unit.BaseScale > 1)
@@ -600,7 +608,7 @@ public class InfoPanel
             }
 
             if (sbSecond.Length > 10)
-                sb.Append($"{sbSecond}");
+                sb.Append(compact ? "<size=70%>" + sbSecond + "</size>" : sbSecond.ToString());
 
             var racePar = RaceParameters.GetTraitData(unit);
 

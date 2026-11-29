@@ -1,4 +1,7 @@
-﻿// Modified for the VoreWar mercenary-company conversion.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Describe the revised Opossum health threshold.
+// 2026-11-28: Resolve multiword trait names in hover tooltips.
+// 2026-11-25: Explain injuries when their names are hovered.
 // 2026-11-12: Apply approved concise trait tooltip wording.
 // 2026-11-12: Use compact percentage notation in trait descriptions.
 // 2026-11-12: Explain accumulated-damage status on hover in unit inspection.
@@ -53,6 +56,25 @@ public class HoveringTooltip : MonoBehaviour
             remainingFrames--;
         else
             gameObject.SetActive(false);
+    }
+
+    internal static bool TryHoveredTrait(TMP_Text text, int wordIndex, out Traits trait)
+    {
+        trait = default(Traits);
+        if (text == null || wordIndex < 0 || wordIndex >= text.textInfo.wordCount) return false;
+        var info = text.textInfo;
+        int line = info.characterInfo[info.wordInfo[wordIndex].firstCharacterIndex].lineNumber;
+        int first = wordIndex, last = wordIndex;
+        while (first > 0 && info.characterInfo[info.wordInfo[first - 1].firstCharacterIndex].lineNumber == line) first--;
+        while (last + 1 < info.wordCount && info.characterInfo[info.wordInfo[last + 1].firstCharacterIndex].lineNumber == line) last++;
+        for (int length = Math.Min(5, last - first + 1); length >= 1; length--)
+            for (int start = Math.Max(first, wordIndex - length + 1); start <= wordIndex && start + length - 1 <= last; start++)
+            {
+                var parts = new string[length];
+                for (int i = 0; i < length; i++) parts[i] = info.wordInfo[start + i].GetWord();
+                if (TraitsMethods.TryParse(string.Join(" ", parts), out trait)) return true;
+            }
+        return false;
     }
 
     public void UpdateInformationTraitsOnly(string[] words)
@@ -174,6 +196,14 @@ public class HoveringTooltip : MonoBehaviour
                 (words[1] == status[0] && words[2] == status[1]))
                 return CompanyInjuries.DamageDescription(unit);
         }
+        if (unit != null)
+            foreach (var injury in unit.Injuries)
+            {
+                string[] name = CompanyInjuries.Name(injury).Split(' ');
+                if (name.Length >= 2 && ((words[2] == name[0] && words[3] == name[1]) ||
+                    (words[1] == name[0] && words[2] == name[1])))
+                    return CompanyInjuries.Description(injury);
+            }
         if (int.TryParse(words[2], out int temp))
         {
             return "";
@@ -797,7 +827,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.Timid:
                 return "Unit is shaken if the turn ends and there are more enemies than allies are nearby. (This unit counts as it's own ally)";
             case Traits.Cowardly:
-                return "May become downed after taking any damage. The chance increases as HP falls.";
+                return "At 50% HP or less, may become downed after taking damage. The chance increases as HP falls.";
             case Traits.TurnCoat:
                 return "Unit has a chance based on it's missing health to change sides.";
             case Traits.MagicSynthesis:
@@ -805,7 +835,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.ManaBarrier:
                 return "Up to 50% of damage taken by unit instead spends mana, this trait loses 1% effectivity for every 1% missing mana percentage.";
             case Traits.Unflinching:
-                return "Unit's BladeDance, Tenacity, and Focus stack loss is reduced if the stack's total is below 10% of the unit's current HP.";
+                return "Unit's Blade Dance, Tenacity, and Focus stack loss is reduced if the stack's total is below 10% of the unit's current HP.";
             case Traits.Annihilation:
                 return "Every time digestion progresses, this unit digests one level from each prey inside them, gaining its experience value. If a unit hits level 0 this way, it dies if it was still alive and cannot be revived.\n(Cheat Trait)";
             case Traits.WeaponChanneler:

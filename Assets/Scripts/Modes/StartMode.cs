@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Add main-menu research battle setups.
 // 2026-11-13: Prepare curated species artwork using the existing species policy.
 // 2026-11-13: Prepare campaign and empty save interfaces before the main menu.
 // 2026-11-13: Prepare Single Battle before showing the main menu to avoid a first-click pause.
@@ -127,6 +128,7 @@ public class StartMode : SceneBase
         PlaceCornerButton("Exit Game Button", 0);
         PlaceHighScoresButton();
         DeveloperBattleLab.AddMenuButton(this);
+        ResearchBattleMenu.AddMenuButton(this);
         ReplaceTitleWithLogo();
         UITheme.StyleText(versionNumber, 28); versionNumber.color = UITheme.Muted;
         UITheme.StyleText(miscText, 24); miscText.color = UITheme.Muted;

@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Display and parse spaced trait names in editor controls.
 // 2026-10-30: Block both retired Unit Editor opening paths (spec 02B).
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
 // 2026-11-03: Implement four active stats and agreed combat rules (spec 29).
@@ -88,7 +89,7 @@ public class UnitEditorPanel : CustomizerPanel
         {
             traitDict[traitId] = val2;
             val2++;
-            TraitDropdown.options.Add(new TMP_Dropdown.OptionData(traitId.ToString()));
+            TraitDropdown.options.Add(new TMP_Dropdown.OptionData(TraitsMethods.DisplayName(traitId)));
         }
         itemDict = new Dictionary<int, string>();
         itemReverseDict = new Dictionary<string, int>();
@@ -421,7 +422,7 @@ public class UnitEditorPanel : CustomizerPanel
             UnitEditor.RefreshActor();
             TraitList.text = UnitEditor.Unit.ListTraits();
         }
-        if (Enum.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
+        if (TraitsMethods.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
         {
             UnitEditor.AddTrait(trait);
             if (trait == Traits.Resourceful || trait == Traits.BookWormI || trait == Traits.BookWormII || trait == Traits.BookWormIII)
@@ -495,7 +496,7 @@ public class UnitEditorPanel : CustomizerPanel
         }
         foreach (Traits trait in (Stat[])Enum.GetValues(typeof(Traits)))
         {
-            if (TraitsText.text.ToLower().Contains(trait.ToString().ToLower()))
+            if ((TraitsText.text.ToLower().Contains(trait.ToString().ToLower()) || TraitsText.text.ToLower().Contains(TraitsMethods.DisplayName(trait).ToLower())))
             {
                 UnitEditor.AddTrait(trait);
                 if (trait == Traits.Resourceful || trait == Traits.BookWormI || trait == Traits.BookWormII || trait == Traits.BookWormIII)
@@ -544,7 +545,7 @@ public class UnitEditorPanel : CustomizerPanel
             TraitList.text = UnitEditor.Unit.ListTraits();
         }
 
-        if (Enum.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
+        if (TraitsMethods.TryParse(TraitDropdown.options[TraitDropdown.value].text, out Traits trait))
         {
             UnitEditor.RemoveTrait(trait);
             UnitEditor.RefreshActor();

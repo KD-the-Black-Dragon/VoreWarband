@@ -1,4 +1,8 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Coordinate early formation movement and prioritize prey-carrier protection and rescue.
+// 2026-11-28: Reserve pounce for ranged or magic threats while any remain.
+// 2026-11-28: Avoid ranged attacks from positions adjacent to enemies.
+// 2026-11-27: Avoid rewarding needless movement beside an already adjacent target.
 // 2026-11-23: Skip exhausted shared summons when choosing AI actions.
 // 2026-11-21: Evaluate target-specific spell damage in editor-only balance trials.
 // 2026-11-12: Prioritize available summons and avoid stacking magic buffs and debuffs.
@@ -254,7 +258,12 @@ public abstract class TacticalAI : ITacticalAI
             currentTurn = State.GameManager.TacticalMode.currentTurn;
         }
         if (path != null && !OpportunityAttacks.CanAct(path.Actor)) path = null;
-        foreach (Actor_Unit actor in actors)
+        // During the opening, let the frontline establish its position before support moves.
+        // A unit already following a planned path must finish that path first.
+        IEnumerable<Actor_Unit> turnOrder = path != null ? actors.OrderBy(a => a == path.Actor ? 0 : 1) :
+            currentTurn <= 2 ? actors.OrderBy(a => a == null || a.Unit == null || a.Unit.Side != AISide ? 2 : IsFrontline(a) ? 0 : 1) :
+            actors.AsEnumerable();
+        foreach (Actor_Unit actor in turnOrder)
         {
             if (actor.Unit.Side == AISide && !OpportunityAttacks.CanAct(actor))
             {
@@ -300,6 +309,10 @@ public abstract class TacticalAI : ITacticalAI
                         continue;
                     }
                     Vec2i newLoc = new Vec2i(path.Path[0].X, path.Path[0].Y);
+                    if (!retreating && ShouldWaitForSupport(actor, newLoc))
+                    {
+                        path = null; actor.Movement = 0; return true;
+                    }
                     if (actor.Movement == 1 && TacticalUtilities.OpenTile(newLoc.x, newLoc.y, actor) == false)
                     {
                         actor.Movement = 0;
@@ -341,6 +354,8 @@ public abstract class TacticalAI : ITacticalAI
                     if (onlyForeignTroopsLeft)
                         HandleLeftoverForeigns(actor);
                     if (!retreating && TryLeaveHazard(actor)) return true;
+                    if (!retreating && TryProtectOwnPrey(actor)) return true;
+                    if (!retreating && actors.Any(target => HoldsAlly(actor, target)) && TryChooseCombatPlan(actor)) return true;
                     if (!retreating && TryPrioritySummon(actor)) return true;
                     if (!retreating && this is StandardTacticalAI && TryOpportunityCharge(actor)) return true;
                     GetNewOrder(actor);
@@ -793,6 +808,88 @@ public abstract class TacticalAI : ITacticalAI
         return targets;
     }
 
+    bool IsFrontline(Actor_Unit actor)
+    {
+        if (actor == null || actor.Unit == null) return false;
+        actor.UpdateBestWeapons();
+        return actor.BestRanged == null ||
+            (actor.BestMelee != null && actor.Unit.GetStat(Stat.Strength) >= actor.Unit.GetStat(Stat.Agility) &&
+             actor.Unit.GetStat(Stat.Strength) >= actor.Unit.GetStat(Stat.Intelligence));
+    }
+
+    bool HasLiveEnemyPrey(Actor_Unit carrier)
+    {
+        return carrier != null && carrier.Unit != null && carrier.PredatorComponent != null && carrier.PredatorComponent.PreyCount > 0 &&
+            carrier.PredatorComponent.GetAllPrey().Any(prey => prey != null && prey.Actor != null && prey.Unit != null &&
+                !prey.Unit.IsDead && TacticalUtilities.TreatAsHostile(carrier, prey.Actor));
+    }
+
+    bool HoldsAlly(Actor_Unit ally, Actor_Unit carrier)
+    {
+        return ally != null && carrier != null && carrier.Unit != null && carrier.Targetable && !carrier.Fled &&
+            !carrier.Unit.IsDead && !carrier.Surrendered && carrier.PredatorComponent != null && carrier.PredatorComponent.PreyCount > 0 &&
+            TacticalUtilities.TreatAsHostile(ally, carrier) && carrier.PredatorComponent.GetAllPrey().Any(prey =>
+                prey != null && prey.Actor != null && prey.Unit != null && !prey.Unit.IsDead &&
+                !TacticalUtilities.TreatAsHostile(ally, prey.Actor));
+    }
+
+    float RescueAndProtectionValue(Actor_Unit actor, Actor_Unit target)
+    {
+        if (HoldsAlly(actor, target)) return Math.Max(8f, target.Unit.MaxHealth * .6f);
+        bool threatensCarrier = actors.Any(ally => ally != null && ally != target && ally.Unit != null && ally.Targetable &&
+            !ally.Fled && !ally.Surrendered && !ally.Unit.IsDead && !TacticalUtilities.TreatAsHostile(actor, ally) &&
+            HasLiveEnemyPrey(ally) && ally.Position.GetNumberOfMovesDistance(target.Position) <= 2);
+        return threatensCarrier ? Math.Max(3f, target.Unit.MaxHealth * .2f) : 0f;
+    }
+
+    bool ShouldWaitForSupport(Actor_Unit actor, Vec2i next)
+    {
+        if (currentTurn > 2 || !IsFrontline(actor) || HasLiveEnemyPrey(actor) || path == null) return false;
+        if (path.Action != null && path.Path.Sum(node => OpportunityAttacks.MoveCost(actor, node)) < actor.Movement) return false;
+        var supports = actors.Where(ally => ally != null && ally != actor && ally.Unit != null && ally.Unit.Side == actor.Unit.Side &&
+            ally.Targetable && !ally.Fled && !ally.Surrendered && !ally.Unit.IsDead && !IsFrontline(ally)).ToArray();
+        if (supports.Length == 0) return false;
+        int enemyDistance = actors.Where(enemy => enemy != null && enemy.Unit != null && enemy.Targetable && !enemy.Fled &&
+            !enemy.Surrendered && !enemy.Unit.IsDead && TacticalUtilities.TreatAsHostile(actor, enemy))
+            .Select(enemy => enemy.Position.GetNumberOfMovesDistance(actor.Position)).DefaultIfEmpty(99).Min();
+        if (enemyDistance <= 2) return false;
+        int currentGap = supports.Min(ally => ally.Position.GetNumberOfMovesDistance(actor.Position));
+        int nextGap = supports.Min(ally => ally.Position.GetNumberOfMovesDistance(next));
+        return nextGap > 3 && nextGap > currentGap;
+    }
+
+    float NearbyEnemyPressure(Actor_Unit actor, Vec2i position)
+    {
+        return actors.Where(enemy => OpportunityAttacks.CanAct(enemy) && TacticalUtilities.TreatAsHostile(actor, enemy))
+            .Sum(enemy => { int distance = enemy.Position.GetNumberOfMovesDistance(position); return distance > 5 ? 0f : 1f / Math.Max(1, distance); });
+    }
+
+    bool TryProtectOwnPrey(Actor_Unit actor)
+    {
+        if (!HasLiveEnemyPrey(actor) || actor.Movement <= 0) return false;
+        int nearby = actors.Count(enemy => OpportunityAttacks.CanAct(enemy) && TacticalUtilities.TreatAsHostile(actor, enemy) &&
+            enemy.Position.GetNumberOfMovesDistance(actor.Position) <= 2);
+        if (actor.Unit.HealthPct > .65f && nearby < 2) return false;
+        float initial = NearbyEnemyPressure(actor, actor.Position);
+        if (initial <= 0) return false;
+        List<PathNode> best = null; float bestScore = 0, bestRisk = 0;
+        foreach (var destination in TacticalUtilities.TilesWithinRange(actor.Position, actor.Movement))
+        {
+            if (destination.Matches(actor.Position) || !TacticalUtilities.OpenTile(destination, actor) ||
+                TacticalPathfinder.IsBurning(destination.x, destination.y)) continue;
+            var route = TacticalPathfinder.GetPath(actor.Position, destination, 0, actor, actor.Movement, avoidHazard: true);
+            if (route == null || route.Count == 0) continue;
+            int cost; float risk = OpportunityAttacks.AIRouteRisk(actor, actor.Position, route, out cost);
+            if (cost > actor.Movement || risk >= Math.Max(1, actor.Unit.Health * .25f)) continue;
+            float reduction = initial - NearbyEnemyPressure(actor, destination);
+            float score = reduction * Math.Max(5, actor.Unit.MaxHealth * .2f) - risk - cost * .05f;
+            if (reduction > .05f && score > bestScore) { bestScore = score; best = route; bestRisk = risk; }
+        }
+        if (best == null) return false;
+        path = new AIPlottedPath { Actor = actor, Path = best, AllowsAIRouteRisk = true, MaximumAIRouteRisk = bestRisk, Action = () => { } };
+        foundPath = true; return true;
+    }
+
     protected bool TryChooseCombatPlan(Actor_Unit actor)
     {
         if (actor == null || actor.Unit == null || actor.Movement <= 0 ||
@@ -875,13 +972,16 @@ public abstract class TacticalAI : ITacticalAI
                 if (actor.BestMelee != null && distance == 1)
                 {
                     float attackValue = OpportunityAttacks.ExpectedWeaponDamage(actor, target, false, false, distance);
+                    bool chargingPriority = OpportunityAttacks.IsPriorityTarget(target) &&
+                        actor.Position.GetNumberOfMovesDistance(target.Position) > 1;
                     float score = position.Cost == 0 ? attackValue :
-                        attackValue * (OpportunityAttacks.IsPriorityTarget(target) ? 1.75f : 1f) - routeRisk - movementCostPenalty;
+                        attackValue * (chargingPriority ? 1.75f : 1f) - routeRisk - movementCostPenalty;
+                    score += RescueAndProtectionValue(actor, target);
                     ConsiderPlan(ref best, target, position, false, false, score);
                     ConsiderPlan(ref bestDamage, target, position, false, false, score);
                 }
 
-                if (actor.BestRanged != null && distance > 0 && distance <= actor.BestRanged.Range &&
+                if (actor.BestRanged != null && !OpportunityAttacks.HasAdjacentEnemy(actor, position.Tile) && distance > 0 && distance <= actor.BestRanged.Range &&
                     (distance > 1 || actor.BestRanged.Omni))
                 {
                     float attackValue = OpportunityAttacks.ExpectedWeaponDamage(actor, target, true, false, distance);
@@ -890,7 +990,7 @@ public abstract class TacticalAI : ITacticalAI
                     int currentTargetDistance = target.Position.GetNumberOfMovesDistance(actor.Position);
                     float rangePreference = position.Cost == 0 ? 0 :
                         Math.Max(0, Math.Min(distance, actor.BestRanged.Range) - Math.Min(currentTargetDistance, actor.BestRanged.Range)) * .35f;
-                    float score = attackValue + spacingGain + rangePreference - routeRisk - movementCostPenalty;
+                    float score = attackValue + spacingGain + rangePreference - routeRisk - movementCostPenalty + RescueAndProtectionValue(actor, target);
                     ConsiderPlan(ref best, target, position, true, false, score);
                     ConsiderPlan(ref bestDamage, target, position, true, false, score);
                 }
@@ -976,7 +1076,7 @@ public abstract class TacticalAI : ITacticalAI
                             continue;
 
                         float damageScore = ExpectedSpellDamage(actor, target, damageSpell);
-                        float score = damageScore - routeRisk - movementCostPenalty;
+                        float score = damageScore - routeRisk - movementCostPenalty + RescueAndProtectionValue(actor, target);
                         ConsiderPlan(ref bestDamage, target, position, false, false, score, spell);
                     }
                 }
@@ -990,7 +1090,7 @@ public abstract class TacticalAI : ITacticalAI
                 foreach (PotentialTarget target in prey.Where(candidate => candidate.distance < 2))
                 {
                     float voreValue = target.actor.Surrendered ? 1000f :
-                        target.chance * (Math.Max(1, target.actor.Unit.Health) * .15f + 2f);
+                        target.chance * (Math.Max(1, target.actor.Unit.MaxHealth) * .5f + 2f);
                     float score = voreValue - routeRisk - movementCostPenalty;
                     ConsiderPlan(ref best, target.actor, position, false, true, score);
                 }
@@ -1015,6 +1115,9 @@ public abstract class TacticalAI : ITacticalAI
             if (best != null && best.Vore && (selectedPlan == null || best.Score > selectedPlan.Score))
                 selectedPlan = best;
         }
+
+        // Rescue takes precedence over routine buffs or a less reliable vore attempt.
+        if (bestDamage != null && RescueAndProtectionValue(actor, bestDamage.Target) > 0) selectedPlan = bestDamage;
 
         if (selectedPlan == null)
             return false;
@@ -1421,6 +1524,7 @@ public abstract class TacticalAI : ITacticalAI
                     }
                 }
             }
+            if (HasPouncePriorityEnemy(actor)) targets = targets.Where(t => OpportunityAttacks.IsPriorityTarget(t.actor)).ToList();
             PotentialTarget primeTarget = targets.Where(t => t.distance < 2).OrderByDescending(s => s.chance).FirstOrDefault();
             if (primeTarget != null)
                 return new List<PotentialTarget>() { primeTarget };
@@ -1500,11 +1604,20 @@ public abstract class TacticalAI : ITacticalAI
                 }
             }
         }
+        if (HasPouncePriorityEnemy(actor)) targets = targets.Where(t => OpportunityAttacks.IsPriorityTarget(t.actor)).ToList();
         return targets.OrderByDescending(t => t.utility).ToList();
+    }
+
+    bool HasPouncePriorityEnemy(Actor_Unit actor)
+    {
+        return actors.Any(enemy => enemy != null && enemy.Unit != null && enemy.Targetable && !enemy.Fled &&
+            !enemy.Unit.IsDead && !enemy.Surrendered && enemy.SelfPrey == null &&
+            TacticalUtilities.TreatAsHostile(actor, enemy) && OpportunityAttacks.IsPriorityTarget(enemy));
     }
 
     protected virtual int CheckRanged(Actor_Unit actor, Vec2i position, int ap)
     {
+        if (OpportunityAttacks.HasAdjacentEnemy(actor, position)) return -1;
         List<PotentialTarget> targets = GetListOfPotentialRangedTargets(actor, position);
         if (!targets.Any() || actor.BestRanged == null || actor.Unit.GetBestRanged() == null)
             return -1;
@@ -1536,6 +1649,7 @@ public abstract class TacticalAI : ITacticalAI
 
     protected virtual void RunRanged(Actor_Unit actor)
     {
+        if (OpportunityAttacks.HasAdjacentEnemy(actor, actor.Position)) return;
         List<PotentialTarget> targets = GetListOfPotentialRangedTargets(actor, actor.Position);
         if (!targets.Any() || actor.BestRanged == null || actor.Unit.GetBestRanged() == null)
             return;
@@ -1594,7 +1708,7 @@ public abstract class TacticalAI : ITacticalAI
                 targets.Add(new PotentialTarget(target, chance, distance, damage,((target.InSight&&State.World.IsNight)? 100:0)));
             }
         }
-        return targets.OrderByDescending(t => t.utility).ToList();
+        return targets.OrderByDescending(t => HoldsAlly(actor, t.actor)).ThenByDescending(t => t.utility).ToList();
     }
 
     protected virtual int CheckMelee(Actor_Unit actor, Vec2i position, int ap)
@@ -1728,10 +1842,10 @@ public abstract class TacticalAI : ITacticalAI
             }
         }
 
-        PotentialTarget primeTarget = targets.Where(t => t.distance < 2).OrderByDescending(s => s.utility).FirstOrDefault();
+        PotentialTarget primeTarget = targets.Where(t => t.distance < 2).OrderByDescending(t => HoldsAlly(actor, t.actor)).ThenByDescending(s => s.utility).FirstOrDefault();
         if (primeTarget != null)
             return new List<PotentialTarget>() { primeTarget };
-        return targets.OrderByDescending(t => t.utility).ToList();
+        return targets.OrderByDescending(t => HoldsAlly(actor, t.actor)).ThenByDescending(t => t.utility).ToList();
     }
 
     List<Vec2i> SummonTiles(Actor_Unit actor, Spell spell, Vec2i position)

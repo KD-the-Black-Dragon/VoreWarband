@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-25: Open content settings above the current options.
 // 2026-11-02: Center and categorize normal Options using retained controls and a compact blue scroll layout (spec 15A).
 // 2026-11-02: Align slider track/fill/handle geometry, enlarge hover text and restore preferred vore terminology (spec 15A feedback).
 // 2026-11-02: Use shared bright checkmarks and slider styling for the Content Settings milestone (spec 15B).
@@ -122,6 +123,17 @@ internal sealed class OptionsView
         UITheme.Place(owner.TooltipText.rectTransform, 28, 644, 680, 94); UITheme.StyleText(owner.TooltipText, 19);
         owner.TooltipText.color = UITheme.Muted; owner.TooltipText.raycastTarget = false;
         owner.TooltipText.gameObject.SetActive(true);
+        Button(frame.transform, "Content Settings", 498, 692, 208, 44, () => {
+            var contentSettings = State.GameManager.Menu.ContentSettings;
+            var optionsCanvas = owner.GetComponent<Canvas>();
+            var contentCanvas = contentSettings.GetComponent<Canvas>();
+            if (contentCanvas != null) {
+                contentCanvas.overrideSorting = true;
+                contentCanvas.sortingOrder = (optionsCanvas == null ? 100 : optionsCanvas.sortingOrder) + 1;
+            }
+            contentSettings.transform.SetAsLastSibling();
+            contentSettings.Open();
+        });
         Button(frame.transform, "Save and close", 724, 692, 208, 44, owner.CloseAndSave);
         // Serialized references still own their controls/values; only the old presentation is retired.
         foreach (var child in legacy) if (child.parent == owner.transform) child.gameObject.SetActive(false);

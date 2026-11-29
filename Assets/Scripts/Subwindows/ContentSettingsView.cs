@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-25: Remove the ally-regurgitation balance control.
 // 2026-11-02: Restyle retained content pages with a centered blue scroll column, top page selector and visible checkmarks (spec 15B).
 // 2026-11-02: Restore the user-preferred herm/herms wording in content labels (spec 15B feedback).
 // 2026-11-02: Name content apply buttons by their current-game or saved-global-default scope (spec 15B feedback).
@@ -114,7 +115,6 @@ internal sealed class ContentSettingsView
         SliderRow("Unbirth weight", owner.UnbirthWeight, Number);
         Checkbox("Tail vore", owner.TailVore);
         SliderRow("Tail vore weight", owner.TailWeight, Number);
-        Checkbox("Friendly regurgitation", owner.FriendlyRegurgitation);
         Checkbox("Allow belly rubbing enemies", owner.CanUseStomachRubOnEnemies);
         Checkbox("Animated bellies", owner.AnimatedBellies);
         Checkbox("Skull effect on digestion death", owner.DigestionSkulls);

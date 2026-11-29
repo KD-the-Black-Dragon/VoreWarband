@@ -1,9 +1,11 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Choose initial allied positions by short walkable routes around obstacles.
 // 2026-11-20: Use compact deployments and validate connected, unoccupied fallback tiles.
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
 // See CHANGES.md and License.txt for GPL-3.0 terms.
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TacticalBuildings;
 using TacticalDecorations;
 using UnityEngine;
@@ -823,8 +825,43 @@ class TacticalMapGenerator
 
     }
 
-    internal Vec2i RandomActorPosition(TacticalTileType[,] tiles, bool[,] blockedTiles, List<Actor_Unit> units, SpawnLocation location, bool melee)
+    internal Vec2i RandomActorPosition(TacticalTileType[,] tiles, bool[,] blockedTiles, List<Actor_Unit> units, SpawnLocation location, bool melee, int? spawnSide = null)
     {
+        // Keep initial company formations within a short walk of their first unit,
+        // even when lakes or other impassable terrain divide nearby tiles.
+        if (spawnSide.HasValue && (location == SpawnLocation.upper || location == SpawnLocation.lower))
+        {
+            var anchor = units.FirstOrDefault(u => u != null && u.Unit.Side == spawnSide.Value);
+            if (anchor != null)
+            {
+                int width = tiles.GetLength(0), height = tiles.GetLength(1);
+                var distance = new int[width, height];
+                for (int x = 0; x < width; x++) for (int y = 0; y < height; y++) distance[x, y] = -1;
+                var queue = new Queue<Vec2i>();
+                queue.Enqueue(anchor.Position); distance[anchor.Position.x, anchor.Position.y] = 0;
+                var choices = new List<Vec2i>();
+                while (queue.Count > 0)
+                {
+                    var at = queue.Dequeue();
+                    bool onSide = location == SpawnLocation.upper ? at.y >= height / 2 : at.y < height / 2;
+                    if (onSide && !units.Any(u => u.Position.Matches(at))) choices.Add(at);
+                    if (distance[at.x, at.y] >= 6) continue;
+                    for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++)
+                    {
+                        int x = at.x + dx, y = at.y + dy;
+                        if ((dx == 0 && dy == 0) || x < 0 || y < 0 || x >= width || y >= height || distance[x, y] >= 0 ||
+                            blockedTiles[x, y] || !connectedGoodTiles[x, y] || !TacticalTileInfo.CanWalkInto(tiles[x, y], null)) continue;
+                        distance[x, y] = distance[at.x, at.y] + 1; queue.Enqueue(new Vec2i(x, y));
+                    }
+                }
+                if (choices.Count > 0)
+                {
+                    int preferredY = location == SpawnLocation.upper ? height * (melee ? 5 : 6) / 8 : height * (melee ? 2 : 1) / 8;
+                    var ordered = choices.OrderBy(p => distance[p.x, p.y] * 2 + Math.Abs(p.y - preferredY)).Take(6).ToArray();
+                    return ordered[State.Rand.Next(ordered.Length)];
+                }
+            }
+        }
         //check tile is valid
         Vec2i position = null;
         for (int attempt = 0; attempt < 1000; attempt++)

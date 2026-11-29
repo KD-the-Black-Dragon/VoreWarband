@@ -1,4 +1,5 @@
-﻿// Modified for the VoreWar mercenary-company conversion.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Preserve whether prey was at zero health when swallowed.
 // 2026-11-04: Apply approved injury tiers, base-STR HP, healing ceilings and recovery rules (spec 33).
 // 2026-10-30: Reject disallowed transformation destinations before prey-state callbacks (spec 03A2).
 // 2026-11-01: Complete approved ability retirement and close legacy reactivation paths (spec 05A3B17).
@@ -17,6 +18,8 @@ class Prey
     public Actor_Unit Predator { get; set; }
     [OdinSerialize]
     public Actor_Unit Actor { get; private set; }
+    [OdinSerialize]
+    public bool SwallowedAtZeroHealth { get; private set; }
     [OdinSerialize]
     public Unit Unit { get; set; }
     [OdinSerialize]
@@ -46,6 +49,7 @@ class Prey
 
     public Prey(Actor_Unit actor, Actor_Unit predator, List<Prey> preyList)
     {
+        SwallowedAtZeroHealth = actor.SelfPrey != null ? actor.SelfPrey.SwallowedAtZeroHealth : actor.Unit.Health <= 0;
         Actor = actor;
         actor.SelfPrey = this;
         Predator = predator;

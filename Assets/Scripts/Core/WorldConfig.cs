@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Increase critical hit damage for the revised combat balance.
+// 2026-11-28: Set damage pacing for critical hits and grazes.
+// 2026-11-25: Default digestion to one grace turn.
 // 2026-10-30: Do not default legacy species availability to true (spec 03A1).
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
@@ -210,12 +213,12 @@ public class WorldConfig
     [OdinSerialize, AllowEditing, ProperName("Base Critical Chance"), FloatRange(0, 1), Description("Base chance for a critical strike if not calculated from stats. If 'Stat Based Crit' is enabled with this, the chance will never be lower than this percentage, but it can be higher. Set to 0 to disable.")]
     internal float BaseCritChance = 0.05f;
     [OdinSerialize, AllowEditing, ProperName("Critical Damage Multiplier"), FloatRange(0, 10), Description("Damage is multiplied by this number. At default value (1.5), 10 damage is modified to 15")]
-    internal float CritDamageMod = 1.5f;
+    internal float CritDamageMod = 2.5f;
     // Graze
     [OdinSerialize, AllowEditing, ProperName("Base Graze Chance"), FloatRange(0, 1), Description("Base chance for a graze if not calculated from stats. If 'Stat Based Graze' is enabled, the chance will never be lower than this percentage, but it can be higher. Set to 0 to disable.")]
     internal float BaseGrazeChance = 0.10f;
     [OdinSerialize, AllowEditing, ProperName("Graze Damage Multiplier"), FloatRange(0, 10), Description("Damage is multiplied by this number. At default value (0.3), 10 damage is modified to 3")]
-    internal float GrazeDamageMod = 0.30f;
+    internal float GrazeDamageMod = 0.50f;
 
     [OdinSerialize]
     internal bool FactionLeaders;
@@ -279,7 +282,7 @@ public class WorldConfig
     [OdinSerialize]
     internal float DigestionCap = 0;
     [OdinSerialize]
-    internal int DigestionGraceTurns = 0;
+    internal int DigestionGraceTurns = 1;
     [OdinSerialize]
     internal float SurrenderedPredEscapeMult = 1;
     [OdinSerialize]

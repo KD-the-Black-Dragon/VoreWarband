@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-25: Include accumulated damage in the member injury overview.
 // 2026-11-20: Show recruit innate spells and their quoted recruitment value.
 // 2026-11-13: Reduce roster header spacing and move paging to the panel's lower edge.
 // 2026-11-13: Unify member navigation and support company appearance customization.
@@ -317,8 +318,10 @@ internal sealed class CompanyManagementUI
                 "\nWage " + CompanyEconomy.Wage(State, c) + "/week | Debt " + c.Debt), 30, 145, 430, 130, 17);
         Text("Traits\n" + TraitNames(c.Unit), 30, 305, 420, 200, 16);
         Portrait(c, 602, 230, 2f);
-        Text(leader ? (CompanyInjuries.DamageTier(c.Unit) == 0 ? "" : CompanyInjuries.DamageName(c.Unit)) :
-            "Injuries\n" + CompanyInjuries.Summary(c.Unit) + "\n\n" + (c.Unit.Injuries.Count == 0 ? "None" :
+        Text(leader ? (CompanyInjuries.DamageTier(c.Unit) == 0 ? "" : "Injuries\n" + CompanyInjuries.DamageName(c.Unit)) :
+            "Injuries\n" + CompanyInjuries.Summary(c.Unit) + "\n\n" +
+            (CompanyInjuries.DamageTier(c.Unit) > 0 ? CompanyInjuries.DamageName(c.Unit) + "\n" : "") +
+            (c.Unit.Injuries.Count == 0 && CompanyInjuries.DamageTier(c.Unit) == 0 ? "None" :
             string.Join("\n", c.Unit.Injuries.Select(CompanyInjuries.Name).ToArray())), 860, 145, 340, 360, 15);
         MemberNavigation(id, "Status");
     }

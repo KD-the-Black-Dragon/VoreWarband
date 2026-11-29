@@ -1,4 +1,6 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-28: Keep trait polarity and inborn classification independent of display spacing.
+// 2026-11-28: Classify animal carry and opportunity traits as inborn.
 // 2026-11-20: Keep combat specialties inborn when assigning or removing personal traits.
 // 2026-11-12: Draw compatible starting recruit traits from post-battle outcomes.
 // 2026-11-10: Exclude Grudge III mercenaries as recipients and skip the notice when none can upgrade (40D follow-up).
@@ -140,12 +142,12 @@ internal static class CompanyPostBattleTraits
     }
 
     static readonly HashSet<string> GoodNames = Names(@"
-        AcidImmunity AcidResistant ArcaneMagistrate Berserk Biter BladeDance Blitz BoggingSlime BornToMove BoundWeapon Bulky ColdTolerance Colossal Crusher Dazzle DefensiveStance DexterousDefense DireInfection DoubleShot DualStomach Duelist EfficientGuts EscapeArtist FastAbsorption FastCaster FastDigestion FasterAbsorption FasterDigestion FearsomeAppetite Fit Finesse FocusedDodge ForcefulBlow Frenzy Fervor GiantSlayer GlueBomb Grounded HardSkin HotBlooded Huge Intimidating InvigoratingEscape IronGut KeenEye KeenReflexes Large LavaWalker MadMage MagicSynthesis ManaBurn ManaDynamo MetabolicSurge MountainWalker NaturalCaster NightEye NimbleClimber PackAgility PackMind PackStrength PackTactics PackVoracity Paralyzer PassThrough PeakCondition Perseverance Petrifier PoisonSpit PollenProjector Pounce PowerCaster QuickLearner RangedVore Ravenous Regeneration Resilient SedativeStomach SenseWeakness SmokeOut SpectralStep SpellBlade SteadyStomach Stinger StretchyInsides StrongMelee StunningStrike SweepingStrikes SwiftStrike TailStrike Talented TasteForBlood Tenacious ThrillSeeker Titanic Toxic Unflinching UnpleasantDigestion Vampirism VenomousBite VenomShock Vindication ViralBiology WaterWalker Webber ManaBattery Hearty KeenShot Dodger HardPrey MagicFinesse Precise WideMaw Assassin");
+        Unburdened AcidImmunity AcidResistant ArcaneMagistrate Berserk Biter BladeDance Blitz BoggingSlime BornToMove BoundWeapon Bulky ColdTolerance Colossal Crusher Dazzle DefensiveStance DexterousDefense DireInfection DoubleShot DualStomach Duelist EfficientGuts EscapeArtist FastAbsorption FastCaster FastDigestion FasterAbsorption FasterDigestion FearsomeAppetite Fit Finesse FocusedDodge ForcefulBlow Frenzy Fervor GiantSlayer GlueBomb Grounded HardSkin HotBlooded Huge Intimidating InvigoratingEscape IronGut KeenEye KeenReflexes Large LavaWalker MadMage MagicSynthesis ManaBurn ManaDynamo MetabolicSurge MountainWalker NaturalCaster NightEye NimbleClimber PackAgility PackMind PackStrength PackTactics PackVoracity Paralyzer PassThrough PeakCondition Perseverance Petrifier PoisonSpit PollenProjector Pounce PowerCaster QuickLearner RangedVore Ravenous Regeneration Resilient SedativeStomach SenseWeakness SmokeOut SpectralStep SpellBlade SteadyStomach Stinger StretchyInsides StrongMelee StunningStrike SweepingStrikes SwiftStrike TailStrike Talented TasteForBlood Tenacious ThrillSeeker Titanic Toxic Unflinching UnpleasantDigestion Vampirism VenomousBite VenomShock Vindication ViralBiology WaterWalker Webber ManaBattery Hearty KeenShot Dodger HardPrey MagicFinesse Precise WideMaw Assassin");
     static readonly HashSet<string> BadNames = Names(@"
-        AwfulAim DesertImpedence Diseased EasyPrey ElecVulnerable EasyToVore Farsighted FireVulnerable FoodComaProne Foolish ForestImpedence GrassImpedence Greedy HighlyAbsorbable HillImpedence IceVulnerable IdealSustenance Illness IntrusiveAppetite Lethargic Nauseous Opossum PleasantDigestion PoorConstitution ProteinRich SlowAbsorption SlowDigestion SlowerAbsorption SlowerDigestion SlowerMetabolism SlowMetabolism Small SnowImpedence SoftBody Spartan Submissive SwampImpedence Timid Tiny VolcanicImpedence Brutish Clumsy ErrantMage Fizzler Flatfooted Frail MagicIneptitude MagicVulnerable Nearsighted RangedIneptitude WeakAttack WeakBones WeakGullet");
+        SlowReflexes AwfulAim DesertImpedence Diseased EasyPrey ElecVulnerable EasyToVore Farsighted FireVulnerable FoodComaProne Foolish ForestImpedence GrassImpedence Greedy HighlyAbsorbable HillImpedence IceVulnerable IdealSustenance Illness IntrusiveAppetite Lethargic Nauseous Opossum PleasantDigestion PoorConstitution ProteinRich SlowAbsorption SlowDigestion SlowerAbsorption SlowerDigestion SlowerMetabolism SlowMetabolism Small SnowImpedence SoftBody Spartan Submissive SwampImpedence Timid Tiny VolcanicImpedence Brutish Clumsy ErrantMage Fizzler Flatfooted Frail MagicIneptitude MagicVulnerable Nearsighted RangedIneptitude WeakAttack WeakBones WeakGullet");
     static readonly HashSet<string> SoftRetiredNames = Names(@"
         AcellularBody AllOutFirstStrike Competitive Crystaline Disgusting EasilySatisfied Elite Elementist Feral GelatinousBody HeavyPounce ManaAttuned ManaBarrier ManaDrain ManaRich PleasurableTouch SerialSwallower SiphoningAura SleepItOff Tasty Tempered WastefulProcessing WeaponChanneler");
-    static readonly HashSet<string> InbornNames = Names("Archer Colossal Huge Large NaturalCaster Small Tiny Titanic VersatileLeader Warrior");
+    static readonly HashSet<string> InbornNames = Names("SlowReflexes Unburdened Archer Colossal Huge Large NaturalCaster Small Tiny Titanic VersatileLeader Warrior");
     static readonly HashSet<Traits> GrudgeTiers = new HashSet<Traits> { Traits.Grudge, Traits.GrudgeII, Traits.GrudgeIII };
     static readonly Traits[] GrudgeFamily = { Traits.Grudge, Traits.GrudgeII, Traits.GrudgeIII };
 
@@ -611,6 +613,7 @@ internal static class CompanyPostBattleTraits
 
     static string Name(Traits trait)
     {
+        if (trait == Traits.SlowReflexes) return "SlowReflexes";
         var family = Family(trait);
         if (family != null)
         {
@@ -618,7 +621,7 @@ internal static class CompanyPostBattleTraits
             var tiered = TieredTraits.Find(trait);
             return tiered == null ? trait.ToString() : tiered.Name;
         }
-        return TraitsMethods.DisplayName(trait);
+        return TraitsMethods.RawDisplayName(trait);
     }
 
     internal static CompanyTraitPolarity Polarity(Traits trait)

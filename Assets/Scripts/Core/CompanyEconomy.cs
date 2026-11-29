@@ -1,4 +1,6 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-28: Reduce shared contract experience to shift progression toward individual vore.
+// 2026-11-27: Simulate enemy level-up choices from two random options.
 // 2026-11-22: Base mercenary wages on earned experience, including unselected levels.
 // 2026-11-20: Give mage recruits an innate spell and an affordable starting buff book, and price the innate spell in recruitment.
 // 2026-11-20: Offer two persistent random level-up stat choices.
@@ -54,7 +56,15 @@ internal static class CompanyEconomy
             unit.PermanentInjuryImmune = leader;
             if (leader) foreach (var stat in WarbandStats.Active) unit.SetStatBase(stat, unit.GetStatBase(stat) + 3);
             if (!leader && !enemy) CompanyPostBattleTraits.AssignRecruitTraits(state, unit, extraRecruitTrait ?? (state.Next(2) == 0));
-            for (int i = 1; i < level; i++) unit.LevelUp((Stat)(focus == 1 ? (int)Stat.Agility : focus == 2 ? (int)Stat.Intelligence : (int)Stat.Strength));
+            for (int i = 1; i < level; i++)
+            {
+                Stat favored = focus == 1 ? Stat.Agility : focus == 2 ? Stat.Intelligence : Stat.Strength;
+                if (!enemy) { unit.LevelUp(favored); continue; }
+                var choices = unit.GetLevelUpPossibilities(true).Distinct().ToList();
+                int first = state.Next(choices.Count); Stat a = choices[first]; choices.RemoveAt(first);
+                Stat b = choices[state.Next(choices.Count)];
+                unit.LevelUp(a == favored || b == favored ? favored : (state.Next(2) == 0 ? a : b));
+            }
             if (level > 1) unit.SetExp(unit.GetExperienceRequiredForLevel(level - 1));
             SpellTypes? innateSpell = FitGeneratedSpellsToLevel(state, unit, level);
             bool mageRecruit = !leader && !enemy && focus == 2;
@@ -505,9 +515,7 @@ internal static class CompanyProgression
         foreach (var c in state.Characters.Where(c => state.Battle.DeployedIds.Contains(c.Id) &&
             state.Members.Any(m => m.CharacterId == c.Id) && !c.Unit.Digested))
         {
-            c.Unit.GiveExp(ScaleCombatExp(20 * contract.Rating, c.Unit.Level - contract.Rating));
-            // Even a slower-learning starter earns their first level-up after a completed contract.
-            if (c.Unit.Level == 1 && !c.Unit.HasEnoughExpToLevelUp()) c.Unit.SetExp(c.Unit.ExperienceRequiredForNextLevel);
+            c.Unit.GiveExp(ScaleCombatExp(10 * contract.Rating, c.Unit.Level - contract.Rating));
         }
     }
 }
