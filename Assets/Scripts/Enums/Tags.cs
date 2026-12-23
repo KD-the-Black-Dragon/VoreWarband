@@ -10,6 +10,9 @@
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
 // See CHANGES.md for the fork change record and License.txt for GPL-3.0 terms.
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-19: Soft-retire Frenzy from trait assignment.
+// 2026-11-30: Display the leader's specialization as Immortal.
+// 2026-11-30: Update Glue Bomb's cooldown description.
 // 2026-11-20: Add inborn warrior and company leader specializations and the Archer display name.
 // 2026-11-04: Retire round-two traits and provide the QuickLearner display name (spec 31).
 // See CHANGES.md and License.txt for GPL-3.0 terms.
@@ -203,7 +206,7 @@ public enum Traits
     VerySlowMovement = 91,
     /// <summary>No healing is provided when absordbing this unit, and there is a 1/8 chance of being poisoned when attacking this unit.</summary>
     Toxic = 92,
-    /// <summary>Allows unit to use <b>Glue Bomb</b>, an attack that reduces movement once per battle.</summary>
+    /// <summary>Allows use of <b>Glue Bomb</b>, an attack that reduces movement with a six-turn cooldown.</summary>
     GlueBomb = 93,
     /// <summary>Unit takes 25% less ranged damage.</summary>
     HardSkin = 94,
@@ -782,6 +785,7 @@ static class TraitsMethods
 
     public static string DisplayName(Traits trait)
     {
+        if (trait == Traits.VersatileLeader) return "Immortal";
         string name;
         if (!DisplayNames.TryGetValue(trait, out name))
         {
@@ -817,6 +821,7 @@ static class TraitsMethods
             return true;
         switch (trait)
         {
+            case Traits.Frenzy:
             case Traits.NightEye:
             case Traits.StunningStrike:
             case Traits.Flight:

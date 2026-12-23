@@ -1,4 +1,18 @@
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-22: Preserve the strongest representative-health deployment for contract payout.
+// 2026-12-19: Allow more post-battle trait events for two- to five-member deployments.
+// 2026-12-19: Offer recovery contracts after even one mercenary loss.
+// 2026-12-18: Limit campaign forces to five and allow a reserve leader.
+// 2026-12-11: Name lost mercenaries and separate injuries in battle results.
+// 2026-12-07: Limit campaign battles to six per side and report new injuries.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-12-03: Award 15 gold per defeated wild encounter opponent and offer recovery contracts after losses.
+// 2026-12-02: Record deployed power across contract attempts and report actual payment.
+// 2026-12-01: Identify contract bosses for Giant Slayer training.
+// 2026-11-30: Queue additional distinct post-battle trait events for larger deployed companies.
+// 2026-11-29: Queue an optional recording from the battle-start autosave capture.
 // 2026-11-28: Isolate research battles from campaign saves and records.
 // 2026-11-12: Simplify contract rewards and skip road-encounter summaries while retaining aftermath events.
 // 2026-11-10: Persist and sequence the independent leader-glory Grudge notice after the ordinary post-battle event (spec 40D narrative follow-up).
@@ -39,6 +53,7 @@ internal sealed class CompanyBattleRecord
     public int WorldTurn;
     public bool WorldNight;
     public CompanyPostBattleEvent PostBattleEvent;
+    public List<CompanyPostBattleEvent> AdditionalPostBattleEvents;
     public CompanyPostBattleEvent GrudgeEvent;
 }
 [Serializable]
@@ -50,7 +65,7 @@ internal sealed class CompanyMemorial
 
 internal sealed class CompanyBattleSession
 {
-    internal const int MaximumCampaignBattleForceSize = 8;
+    internal const int MaximumCampaignBattleForceSize = 5;
     readonly CompanyCampaignView view;
     readonly CompanyCampaign state;
     readonly World previousWorld;
@@ -85,13 +100,27 @@ internal sealed class CompanyBattleSession
     { return EnemyIds(state, battle).Except(DefeatedIds(state, battle)).Select(id => state.Characters.Single(c => c.Id == id)); }
     internal static int Rating(CompanyCampaign state, CompanyBattleRecord battle)
     { return battle.RoadEventId == null ? state.Contracts.Single(c => c.Id == battle.ContractId).Rating : state.RoadEvent.Rating; }
+    internal static float BossDamageMultiplier(Unit attacker, Unit target)
+    {
+        var session = State.GameManager == null ? null : State.GameManager.CompanyBattle;
+        if (session == null || attacker == null || target == null || !attacker.HasUniversalSkill("giant-slayer")) return 1f;
+        var state = session.Campaign;
+        var contract = state.Battle == null || state.Battle.RoadEventId != null ? null : state.Contracts.FirstOrDefault(c => c.Id == state.Battle.ContractId);
+        return contract != null && !string.IsNullOrEmpty(contract.BossCharacterId) && state.Characters.Any(c => c.Id == contract.BossCharacterId && ReferenceEquals(c.Unit, target)) ? 1.2f : 1f;
+    }
     internal void Start()
     {
-        var deployed = state.Members.Where(m => !m.Reserve || m.CharacterId == state.LeaderId).Select(m => state.Characters.Single(c => c.Id == m.CharacterId)).ToArray();
+        var deployed = state.Members.Where(m => !m.Reserve).Select(m => state.Characters.Single(c => c.Id == m.CharacterId)).ToArray();
+        if (deployed.Length == 0) throw new InvalidOperationException("You must have at least one active combatant before starting a battle.");
         if (deployed.Length > MaximumCampaignBattleForceSize)
             throw new InvalidOperationException("A company can deploy no more than " + MaximumCampaignBattleForceSize + " members in a campaign battle.");
         state.Battle.DeployedIds = deployed.Select(c => c.Id).ToArray();
-        if (deployed.Length == 0) throw new InvalidOperationException("The company leader must deploy.");
+        if (state.Battle.RoadEventId == null)
+        {
+            var contract = state.Contracts.Single(c => c.Id == state.Battle.ContractId);
+            contract.PeakDeployedPower = Math.Max(contract.PeakDeployedPower, CompanyContracts.ActivePower(state));
+            contract.PeakPayoutPower = Math.Max(contract.PeakPayoutPower, CompanyContracts.PayoutActivePower(state));
+        }
         State.Rand = new Rand(state.Battle.Seed); UnityEngine.Random.InitState(state.Battle.Seed);
         new World(CompanyEquipment.Repository); // Battle services only; no empire simulation/configuration reset.
         var attacker = new Army(new Empire(), new Vec2i(0, 0), 0) { Name = "Your company" };
@@ -107,7 +136,7 @@ internal sealed class CompanyBattleSession
         var gm = State.GameManager; gm.CompanyBattle = this; gm.PureTactical = false;
         var terrain = new[] { StrategicTileType.grass, StrategicTileType.forest, StrategicTileType.hills, StrategicTileType.desert }[state.Terrain[state.Battle.TargetTile]];
         gm.ActivateCompanyBattle(terrain, attacker, defender, Rating(state, state.Battle));
-        Autosave();
+        Autosave(true);
     }
     internal CompanyCampaign Campaign => state;
     internal CompanyCampaignView View => view;
@@ -123,14 +152,17 @@ internal sealed class CompanyBattleSession
         state.Battle.WorldNight = State.World.IsNight;
         CompanyBattleSnapshot.Validate(state);
     }
-    internal void Autosave()
+    internal void Autosave(bool battleStart = false)
     {
         if (finished || IsResearch) return;
         Capture();
         var tactical = state.Battle.Tactical;
-        if (!tactical.isAPlayerTurn || (autosavedTurn == tactical.currentTurn && autosavedSide == tactical.activeSide)) return;
-        CompanySaveWorker.Enqueue(state, view.SaveDirectory);
-        autosavedTurn = tactical.currentTurn; autosavedSide = tactical.activeSide;
+        bool recording = battleStart && state.RecordBattleStarts;
+        bool save = tactical.isAPlayerTurn && (autosavedTurn != tactical.currentTurn || autosavedSide != tactical.activeSide);
+        if (!save && !recording) return;
+        if (recording) state.BattleRecordingCount++;
+        CompanySaveWorker.Enqueue(state, view.SaveDirectory, recording, save);
+        if (save) { autosavedTurn = tactical.currentTurn; autosavedSide = tactical.activeSide; }
     }
     internal void Resume()
     {
@@ -209,7 +241,7 @@ internal sealed class CompanyBattleSession
             actors.Any(a => ReferenceEquals(a.Unit, bossUnit) && (a.Unit.Downed || a.Unit.Digested || a.Unit.IsDead || a.Fled));
         var enemyActors = actors.Where(a => enemyIds.Any(id => state.Characters.Single(c => c.Id == id).Unit == a.Unit)).ToArray();
         int defeated = 0;
-        foreach (var a in enemyActors.Where(a => a.Unit.Digested || a.Fled || a.Unit.IsDead))
+        foreach (var a in enemyActors.Where(a => a.Unit.Downed || a.Unit.Digested || a.Fled || a.Unit.IsDead))
         {
             string id = state.Characters.Single(c => c.Unit == a.Unit).Id;
             if (!defeatedIds.Contains(id)) { defeatedIds.Add(id); defeated++; }
@@ -238,6 +270,8 @@ internal sealed class CompanyBattleSession
             }
         }
         bool paid = contract != null && CompanyContracts.Complete(result, contract);
+        result.BattleEncounterGraceSteps = 8;
+        result.BattleEncounterGraceUntilDay = checked(result.ElapsedDays + 2);
         if (paid) CompanyProgression.AwardContract(result, contract);
         bool companyAlive = result.Members.Any(m => !result.Characters.Single(c => c.Id == m.CharacterId).Unit.Digested);
         if (leaderLost) result.LeaderDigestions = checked(result.LeaderDigestions + 1);
@@ -245,27 +279,54 @@ internal sealed class CompanyBattleSession
         result.EndReason = result.Ended ? (!companyAlive ? "The company has been wiped out." : "The company leader was digested with revival disabled.") : null;
         result.EndingKind = result.Ended ? (!companyAlive ? CompanyEndingKind.Wipeout : CompanyEndingKind.LeaderLost) : null;
         result.EndingId = result.Ended ? Guid.NewGuid().ToString("N") : null;
+        int encounterLoot = 0;
         if (contract == null)
         {
             result.RoadEvent.Phase = CompanyRoadEventPhase.Closed;
-            // Random combat keeps its ordinary combat XP; it grants no contract payment, reputation or completion bonus.
-            if (Survivors(result, battle).Any()) result.Position = battle.ReturnTile;
+            var survivingEnemies = Survivors(result, battle).Any();
+            if (survivingEnemies) result.Position = battle.ReturnTile;
+            else if (!stalemate && !result.Ended && !companyRetreatedOrLost)
+            {
+                int loot = defeated * 15;
+                encounterLoot = loot;
+                result.Gold = (int)Math.Min(int.MaxValue, (long)result.Gold + loot);
+                result.TotalGoldEarned = (int)Math.Min(int.MaxValue, (long)result.TotalGoldEarned + loot);
+            }
         }
         else if (!paid || (bossRouted && companyRetreatedOrLost)) result.Position = battle.ReturnTile;
+        if (!result.Ended && losses.Length >= 1)
+            CompanyContracts.OfferMercyAfterLoss(result, losses.Length,
+                battle.DeployedIds.Count(id => id != result.LeaderId));
         if (!result.Ended)
         {
-            battle.PostBattleEvent = CompanyPostBattleTraits.Resolve(state, result, actors);
             battle.GrudgeEvent = CompanyPostBattleTraits.ResolveLeaderGloryGrudge(state, result, actors);
+            var excluded = new HashSet<string>();
+            if (battle.GrudgeEvent != null) excluded.Add(battle.GrudgeEvent.SubjectId);
+            int deployed = battle.DeployedIds == null ? 0 : battle.DeployedIds.Length;
+            int eventLimit = deployed < 2 ? 0 : deployed < 4 ? 1 : 2;
+            battle.AdditionalPostBattleEvents = new List<CompanyPostBattleEvent>();
+            for (int i = 0; i < eventLimit; i++)
+            {
+                var outcome = CompanyPostBattleTraits.Resolve(state, result, actors, excluded);
+                if (outcome == null) break;
+                excluded.Add(outcome.SubjectId);
+                if (battle.PostBattleEvent == null) battle.PostBattleEvent = outcome;
+                else battle.AdditionalPostBattleEvents.Add(outcome);
+            }
         }
-        battle.Summary = (paid ? "Contract Complete\nYou earned " + contract.Reward + " gold and 1 reputation.\n" :
+        var injuryLines = deployedCompanyActors.Where(a => a.Evidence != null && a.Evidence.InjuryNames != null && a.Evidence.InjuryNames.Count > 0)
+            .Select(a => a.Unit.Name + ": " + string.Join(", ", a.Evidence.InjuryNames.ToArray())).ToArray();
+        battle.Summary = (paid ? "Contract Complete\nYou earned " + contract.PaidReward + " gold and 1 reputation.\n" :
+            encounterLoot > 0 ? "Battle complete.\nYou earned " + encounterLoot + " gold.\n" :
             stalemate ? "Stalemate: everyone remaining fled and survived.\n" : "Battle settled.\n") +
-            "Enemies defeated: " + (defeated + temporaryEnemies) + "\nMercenaries lost: " + losses.Length + "\n" +
+            "Enemies defeated: " + (defeated + temporaryEnemies) + "\n" +
+            (losses.Length == 0 ? "" : "Mercenaries lost: " + losses.Length + " — " + string.Join(", ", losses.Select(c => c.Unit.Name).ToArray()) + "\n") +
+            (injuryLines.Length == 0 ? "" : "\nInjuries sustained:\n" + string.Join("\n", injuryLines) + "\n") +
             (contract != null && !paid ? "The surviving target remains available before its deadline.\n" : "") +
             (leaderLost && !result.Ended ? "The leader requires revival after these results.\n" : "") + result.EndReason;
         if (paid) CompanyContracts.ReleaseCompletedBossForce(result, contract);
         battle.Tactical = null; battle.RandomState = null;
         battle.Phase = CompanyBattlePhase.Summary; result.InBattle = false;
-        if (contract == null) Acknowledge(result);
         result.Validate();
         if (result.Ended) CompanyHistoryStore.ArchiveEnding(result);
         finished = true; view.QueueBattleReturn(result, this);
@@ -282,7 +343,12 @@ internal sealed class CompanyBattleSession
     {
         if (state.Battle == null || state.Battle.Phase != CompanyBattlePhase.PostBattleEvent || state.Battle.PostBattleEvent == null)
             throw new InvalidOperationException("No post-battle event is pending.");
-        state.Battle.Phase = state.Battle.GrudgeEvent == null ? CompanyBattlePhase.Returned : CompanyBattlePhase.PostBattleGrudgeEvent;
+        if (state.Battle.AdditionalPostBattleEvents != null && state.Battle.AdditionalPostBattleEvents.Count > 0)
+        {
+            state.Battle.PostBattleEvent = state.Battle.AdditionalPostBattleEvents[0];
+            state.Battle.AdditionalPostBattleEvents.RemoveAt(0);
+        }
+        else state.Battle.Phase = state.Battle.GrudgeEvent == null ? CompanyBattlePhase.Returned : CompanyBattlePhase.PostBattleGrudgeEvent;
     }
     internal static void AcknowledgeGrudge(CompanyCampaign state)
     {

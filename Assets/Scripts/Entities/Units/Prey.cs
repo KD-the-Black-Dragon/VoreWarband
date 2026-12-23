@@ -1,4 +1,8 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-01: Apply Escape Training to final escape odds.
+// 2026-12-01: Preserve exact reversible swallow XP credits across transfers and saves.
+// 2026-12-01: Increase escape odds when a predator has accumulated damage.
+// 2026-12-01: Reduce final escape chances by ten percentage points, including overcapacity.
 // 2026-11-28: Preserve whether prey was at zero health when swallowed.
 // 2026-11-04: Apply approved injury tiers, base-STR HP, healing ceilings and recovery rules (spec 33).
 // 2026-10-30: Reject disallowed transformation destinations before prey-state callbacks (spec 03A2).
@@ -10,6 +14,12 @@ using OdinSerializer;
 using System.Collections.Generic;
 using UnityEngine;
 
+class SwallowXpCredit
+{
+    [OdinSerialize] public Unit Recipient;
+    [OdinSerialize] public float Amount;
+}
+
 class Prey
 {
 
@@ -20,6 +30,8 @@ class Prey
     public Actor_Unit Actor { get; private set; }
     [OdinSerialize]
     public bool SwallowedAtZeroHealth { get; private set; }
+    [OdinSerialize]
+    internal List<SwallowXpCredit> SwallowCredits;
     [OdinSerialize]
     public Unit Unit { get; set; }
     [OdinSerialize]
@@ -49,6 +61,7 @@ class Prey
 
     public Prey(Actor_Unit actor, Actor_Unit predator, List<Prey> preyList)
     {
+        SwallowCredits = actor.SelfPrey?.SwallowCredits == null ? new List<SwallowXpCredit>() : new List<SwallowXpCredit>(actor.SelfPrey.SwallowCredits);
         SwallowedAtZeroHealth = actor.SelfPrey != null ? actor.SelfPrey.SwallowedAtZeroHealth : actor.Unit.Health <= 0;
         Actor = actor;
         actor.SelfPrey = this;
@@ -56,6 +69,25 @@ class Prey
         Unit = actor.Unit;
         SubPrey = preyList;
         SharedTraits = new List<Traits>();
+    }
+
+    internal void RecordSwallowXp(Unit recipient, float before)
+    {
+        if (State.GameManager == null || State.GameManager.CompanyBattle == null || recipient == null) return;
+        float amount = recipient.Experience - before;
+        if (amount <= 0) return;
+        if (SwallowCredits == null) SwallowCredits = new List<SwallowXpCredit>();
+        SwallowCredits.Add(new SwallowXpCredit { Recipient = recipient, Amount = amount });
+    }
+
+    internal bool RefundSwallowXp()
+    {
+        if (State.GameManager == null || State.GameManager.CompanyBattle == null) return false;
+        if (SwallowCredits == null) return false; // Older saved prey had no recorded credit.
+        foreach (var credit in SwallowCredits)
+            if (credit != null && credit.Recipient != null && credit.Amount > 0) credit.Recipient.DrainExp(credit.Amount);
+        SwallowCredits.Clear();
+        return true;
     }
 
     public void UpdateEscapeRate()
@@ -115,6 +147,21 @@ class Prey
         EscapeRate *= TagConditionChecker.ApplyTagEffect(Unit, Predator.Unit, UnitTagModifierEffect.ChanceToEscapeMult);
         if (TacticalUtilities.TreatAsHostile(Predator, Actor)) EscapeRate += CompanyInjuries.EscapeBonus(Predator.Unit);
         EscapeRate = Mathf.Clamp01(EscapeRate);
+        if (Predator.PredatorComponent.FreeCap() < 0)
+        {
+            float cap = Predator.PredatorComponent.TotalCapacity();
+            EscapeRate *= 1.4f + 2 * ((Predator.PredatorComponent.Fullness / cap) - 1);
+        }
+        EscapeRate = Mathf.Clamp01(EscapeRate) - .10f;
+        EscapeRate = Mathf.Max(0, EscapeRate);
+        if (!Predator.Unit.HasTrait(Traits.Inescapable))
+        {
+            int damageTier = CompanyInjuries.DamageTier(Predator.Unit);
+            float injuryBonus = damageTier == 1 ? .03f : damageTier == 2 ? .07f : damageTier == 3 ? .12f : 0f;
+            float trainingBonus = Unit.HasUniversalSkill("escape-training") ? .10f : 0f;
+            float punchBonus = Predator.Unit.GetStatusEffect(StatusEffectType.GutPunched)?.Strength ?? 0f;
+            EscapeRate = Mathf.Min(.90f, EscapeRate + injuryBonus + trainingBonus + punchBonus);
+        }
         // Escape depends on INT versus VOR and condition, never hidden stamina.
         //float statRatio = (float)Predator.Unit.GetStat(Stat.Stomach) / (Unit.GetStat(Stat.Strength) + Unit.GetStat(Stat.Dexterity) + Unit.GetStat(Stat.Will)) * 3;
         //float healthRatio = (Predator.Unit.Health / (float)Predator.Unit.MaxHealth) / (Unit.Health / (float)Unit.MaxHealth);

@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-12-07: Remove obsolete strategic camera options from the player-facing list.
 // 2026-11-25: Open content settings above the current options.
 // 2026-11-02: Center and categorize normal Options using retained controls and a compact blue scroll layout (spec 15A).
 // 2026-11-02: Align slider track/fill/handle geometry, enlarge hover text and restore preferred vore terminology (spec 15A feedback).
@@ -100,11 +101,9 @@ internal sealed class OptionsView
         var controls = Section("Controls");
         Choice(controls, "When only one side can move", owner.AutoAdvance);
         Choice(controls, "Tactical camera tracking", owner.TacticalMoveCamera);
-        Choice(controls, "Strategic camera tracking", owner.StrategicMoveCamera);
         Checkbox(controls, "Right click opens the tile menu", owner.RightClickMenu);
         Checkbox(controls, "Camera edge scrolling", owner.EdgeScrolling);
         Checkbox(controls, "Confirm ending a turn with unused actions", owner.PromptEndTurn);
-        Checkbox(controls, "Scroll to starting battle", owner.ScrollToBattleLocation);
         Checkbox(controls, "End-of-battle review", owner.StopAtEndOfBattle);
         Checkbox(controls, "AI always finishes tactical turns", owner.AutoUseAI);
         Checkbox(controls, "Run while the game is not in focus", owner.RunInBackground);

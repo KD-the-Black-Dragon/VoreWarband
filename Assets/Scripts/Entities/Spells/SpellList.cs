@@ -1,4 +1,17 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-02: Increase basic buff and damage spell mana costs.
+// 2026-12-01: Define warrior and archer trainer abilities.
+// 2026-11-30: Price ultimate spells in mana and match animal summon power to caster aptitude.
+// 2026-11-30: Count weapon-ability use in editor-only balance studies.
+// 2026-11-30: Add weapon-based abilities using mana and three-turn cooldowns.
+// 2026-11-30: Gate repeat Glue Bomb casts by a six-turn cooldown.
+// 2026-11-29: Use role-based animal level choices and animal ability scaling.
+// 2026-11-29: Level summoned units to match their caster.
+// 2026-11-29: Add caster-centered mass buffs and ranged-weapon deflection.
+// 2026-11-29: Prohibit casting spells while an enemy is adjacent.
 // 2026-11-28: Limit Ice Blast terrain to four turns.
 // 2026-11-28: Increase INT scaling of direct magical bolts.
 // 2026-11-23: Apply shared summon limits and top-tier summon mana cost.
@@ -66,6 +79,50 @@ static class SpellList
         return (int)(Math.Min(int.MaxValue - 1024L, accumulated) / 2);
     }
 
+    static void LevelSummon(Unit summon, Unit caster)
+    {
+        while (summon.Level < caster.Level)
+        {
+            if (WarbandStats.IsAnimal(summon)) WarbandStats.LevelAnimal(summon);
+            else
+            {
+                var choices = summon.GetLevelUpPossibilities(summon.Predator);
+                int first = State.Rand.Next(choices.Length);
+                int second = (first + 1 + State.Rand.Next(choices.Length - 1)) % choices.Length;
+                summon.LevelUp(summon.GetStatBase(choices[first]) >= summon.GetStatBase(choices[second]) ? choices[first] : choices[second]);
+            }
+        }
+        summon.Health = summon.MaxHealth;
+        summon.RestoreManaPct(1f);
+    }
+
+    // Reject animals already much stronger than the caster's target at level 1,
+    // then level the selected animal toward that target. A weaker caster gets
+    // the weakest available animal if every species exceeds the target.
+    internal static Unit CreatePowerMatchedAnimal(Unit caster, Race[] available)
+    {
+        if (available == null || available.Length == 0) return null;
+        double target = WarbandStats.SummonPowerTarget(caster);
+        var candidates = available.Distinct().ToList();
+        Unit chosen = null, weakest = null;
+        double initialPower = 0, weakestPower = double.MaxValue;
+        while (candidates.Count > 0)
+        {
+            int index = State.Rand.Next(candidates.Count);
+            Race race = candidates[index]; candidates.RemoveAt(index);
+            var candidate = new Unit(caster.Side, race, 0, true, UnitType.Summon);
+            double power = CompanyPower.Healthy(candidate);
+            if (power < weakestPower) { weakest = candidate; weakestPower = power; }
+            if (power <= target * 1.1) { chosen = candidate; initialPower = power; break; }
+        }
+        if (chosen == null) { chosen = weakest; initialPower = weakestPower; }
+        int maxLevel = Math.Max(1, caster.Level + 5);
+        int wantedLevel = Math.Max(1, Math.Min(maxLevel, 1 + (int)Math.Round((target - initialPower) / 8.0)));
+        while (chosen.Level < wantedLevel) WarbandStats.LevelAnimal(chosen);
+        chosen.Health = chosen.MaxHealth; chosen.RestoreManaPct(1f);
+        return chosen;
+    }
+
     static internal readonly DamageSpell Fireball;
     static internal readonly DamageSpell PowerBolt;
     static internal readonly DamageSpell Icicle;
@@ -74,6 +131,8 @@ static class SpellList
     static internal readonly DamageSpell JoltCrash;
     static internal readonly StatusSpell Meditate;
     static internal readonly StatusSpell Shield;
+    static internal readonly StatusSpell Deflect;
+    static internal readonly Spell MassValor, MassShield, MassDeflect;
     static internal readonly DamageSpell CinderField;
     static internal readonly StatusSpell Mending;
     static internal readonly StatusSpell Speed;
@@ -143,6 +202,27 @@ static class SpellList
 
     static internal Dictionary<SpellTypes, Spell> SpellDict;
 
+    // A mass buff is centered on its caster, with no hostile targets or repeated casts.
+    static Spell CreateMassBuff(string name, string id, SpellTypes kind, StatusEffectType status, float strength)
+    {
+        var spell = new Spell { Name = name, Id = id, SpellType = kind, Tier = 3,
+            Description = "Applies " + name.Substring(5) + " to allies within 3 tiles, including the caster.",
+            AcceptibleTargets = new List<AbilityTargets> { AbilityTargets.Self }, Range = new Range(0),
+            AreaOfEffect = 3, Resistable = false };
+        spell.OnExecute = (caster, target) =>
+        {
+            if (!caster.CastSpell(spell, caster)) return;
+            int duration = 2 + caster.Unit.GetStat(Stat.Intelligence) / 10;
+            foreach (var ally in TacticalUtilities.Units.Where(u => u != null && u.Unit != null && u.Targetable &&
+                !u.Unit.IsDead && !u.Fled && !TacticalUtilities.TreatAsHostile(caster, u) &&
+                u.Position.GetNumberOfMovesDistance(caster.Position) <= 3))
+            {
+                ally.Unit.ApplyStatusEffect(status, strength, duration, caster.Unit);
+                TacticalGraphicalEffects.CreateGenericMagic(caster.Position, ally.Position, ally, TacticalGraphicalEffects.SpellEffectIcon.Buff);
+            }
+        };
+        return spell;
+    }
 
     static SpellList()
     {
@@ -159,7 +239,7 @@ static class SpellList
             Tier = 1,
             Resistable = true,
             DamageType = DamageTypes.Generic,
-            Damage = (a, t) => 5 + a.Unit.GetStat(Stat.Mind) / 10,
+            Damage = (a, t) => 5 + WarbandStats.AbilityStat(a.Unit) / 10,
             OnExecute = (a, t) =>
             {
                 a.CastOffensiveSpell(Fireball, t);
@@ -338,6 +418,23 @@ static class SpellList
         };
         SpellDict[SpellTypes.Shield] = Shield;
 
+        Deflect = new StatusSpell
+        {
+            Name = "Deflect", Id = "deflect", SpellType = SpellTypes.Deflect,
+            Description = "Reduces incoming ranged weapon damage by 35%.",
+            AcceptibleTargets = new List<AbilityTargets> { AbilityTargets.Ally }, Range = new Range(5),
+            Duration = (a, t) => 2 + a.Unit.GetStat(Stat.Intelligence) / 10,
+            Effect = (a, t) => .35f, Type = StatusEffectType.Deflect, Tier = 2, Resistable = false,
+            OnExecute = (a, t) => { a.CastStatusSpell(Deflect, t); TacticalGraphicalEffects.CreateGenericMagic(a.Position, t.Position, t, TacticalGraphicalEffects.SpellEffectIcon.Buff); }
+        };
+        SpellDict[SpellTypes.Deflect] = Deflect;
+        MassValor = CreateMassBuff("Mass Valor", "mass-valor", SpellTypes.MassValor, StatusEffectType.Valor, .25f);
+        MassShield = CreateMassBuff("Mass Shield", "mass-shield", SpellTypes.MassShield, StatusEffectType.Shielded, .25f);
+        MassDeflect = CreateMassBuff("Mass Deflect", "mass-deflect", SpellTypes.MassDeflect, StatusEffectType.Deflect, .35f);
+        SpellDict[SpellTypes.MassValor] = MassValor;
+        SpellDict[SpellTypes.MassShield] = MassShield;
+        SpellDict[SpellTypes.MassDeflect] = MassDeflect;
+
         Mending = new StatusSpell()
         {
             Name = "Mending",
@@ -347,7 +444,7 @@ static class SpellList
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Ally },
             Range = new Range(4),
             Duration = (a, t) => 1 + a.Unit.GetStat(Stat.Mind) / 10,
-            Effect = (a, t) => a.Unit.GetStat(Stat.Mind),
+            Effect = (a, t) => Math.Max(1, a.Unit.GetStat(Stat.Mind) / 2),
             Type = StatusEffectType.Mending,
             Tier = 1,
             Resistable = false,
@@ -489,13 +586,13 @@ static class SpellList
             OnExecute = (a, t) =>
             {
                 a.CastOffensiveSpell(CinderField, t);
-                TacticalUtilities.CreateEffect(t.Position, TileEffectType.Fire, 1, 3 + a.Unit.GetStat(Stat.Intelligence) / 12, 3, a.Unit.Side);
+                TacticalUtilities.CreateEffect(t.Position, TileEffectType.Fire, 1, 3 + a.Unit.GetStat(Stat.Intelligence) / 12, 3, a.Unit.Side, a.Unit);
                 State.GameManager.SoundManager.PlaySpellCast(Fireball, a);
             },
             OnExecuteTile = (a, location) =>
             {
                 a.CastOffensiveSpell(CinderField, null, location);
-                TacticalUtilities.CreateEffect(location, TileEffectType.Fire, 1, 3 + a.Unit.GetStat(Stat.Intelligence) / 12, 3, a.Unit.Side);
+                TacticalUtilities.CreateEffect(location, TileEffectType.Fire, 1, 3 + a.Unit.GetStat(Stat.Intelligence) / 12, 3, a.Unit.Side, a.Unit);
                 State.GameManager.SoundManager.PlaySpellCast(Fireball, a);
             },
         };
@@ -916,7 +1013,7 @@ static class SpellList
             Name = "Summon",
             Id = "summon",
             SpellType = SpellTypes.Summon,
-            Description = "Summons an enabled animal using half the caster’s accumulated experience. Requires an approved animal species. Each side may summon twice per battle.",
+            Description = "Summons an animal whose strength depends on the caster's level and magical aptitude. Each side may summon twice per battle.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Tile },
             Range = new Range(4),
             Tier = 3,
@@ -928,15 +1025,13 @@ static class SpellList
                     return;
                 if (TacticalUtilities.OpenTile(loc, null) && a.CastSpell(Summon, null))
                 {
-                    Race summonRace = available[State.Rand.Next(available.Length)];
-                    Unit unit = new Unit(a.Unit.Side, summonRace, SummonExperience(a.Unit), true, UnitType.Summon);
+                    Unit unit = CreatePowerMatchedAnimal(a.Unit, available);
                     var actorCharm = a.Unit.GetStatusEffect(StatusEffectType.Charmed) ?? a.Unit.GetStatusEffect(StatusEffectType.Hypnotized);
                     if (actorCharm != null)
                     {
                         unit.ApplyStatusEffect(StatusEffectType.Charmed, actorCharm.Strength, actorCharm.Duration);
                     }
 
-                    StrategicUtilities.SpendLevelUps(unit);
                     State.GameManager.TacticalMode.AddUnitToBattle(unit, loc);
                     State.GameManager.TacticalMode.RecordSummon(a);
                     State.GameManager.TacticalMode.Log.RegisterMiscellaneous($"<b>{a.Unit.Name}</b> has summoned the {InfoPanel.RaceSingular(unit)} <b>{unit.Name}</b>.");
@@ -951,7 +1046,7 @@ static class SpellList
             Name = "Summon Doppelganger",
             Id = "summondoppelganger",
             SpellType = SpellTypes.SummonDoppelganger,
-            Description = "Summons a feral copy of the caster at 50 % of the real caster’s experience.",
+            Description = "Summons a feral copy at the caster's level.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Tile },
             Range = new Range(4),
             Tier = 3,
@@ -980,7 +1075,7 @@ static class SpellList
                     {
                         unit.ApplyStatusEffect(StatusEffectType.Charmed, actorCharm.Strength, actorCharm.Duration);
                     }
-                    StrategicUtilities.SpendLevelUps(unit);
+                    LevelSummon(unit, a.Unit);
                     State.GameManager.TacticalMode.AddUnitToBattle(unit, loc);
                     State.GameManager.TacticalMode.RecordSummon(a);
                     State.GameManager.TacticalMode.Log.RegisterMiscellaneous($"<b>{a.Unit.Name}</b> has summoned a Doppelganger!");
@@ -995,7 +1090,7 @@ static class SpellList
             Name = "Summon Spawn",
             Id = "summonspawn",
             SpellType = SpellTypes.SummonSpawn,
-            Description = "Summons a feral spawn of the caster's race at 50 % of the caster’s experience.",
+            Description = "Summons a feral spawn of the caster's race at the caster's level.",
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Tile },
             Range = new Range(4),
             Tier = 3,
@@ -1017,7 +1112,7 @@ static class SpellList
                     {
                         unit.ApplyStatusEffect(StatusEffectType.Charmed, actorCharm.Strength, actorCharm.Duration);
                     }
-                    StrategicUtilities.SpendLevelUps(unit);
+                    LevelSummon(unit, a.Unit);
                     State.GameManager.TacticalMode.AddUnitToBattle(unit, loc);
                     State.GameManager.TacticalMode.RecordSummon(a);
                     State.GameManager.TacticalMode.Log.RegisterMiscellaneous($"<b>{a.Unit.Name}</b> has summoned a spawn.");
@@ -1123,7 +1218,7 @@ static class SpellList
             Tier = 0,
             Resistable = true,
             DamageType = DamageTypes.Poison,
-            Damage = (a, t) => 5 + a.Unit.GetStat(Stat.Mind) / 10,
+            Damage = (a, t) => 5 + WarbandStats.AbilityStat(a.Unit) / 10,
             OnExecute = (a, t) =>
             {
 
@@ -1144,7 +1239,7 @@ static class SpellList
             AcceptibleTargets = new List<AbilityTargets>() { AbilityTargets.Enemy, AbilityTargets.Tile },
             Range = new Range(5),
             Duration = (a, t) => 4,
-            Effect = (a, t) => 2 + a.Unit.GetStat(Stat.Mind) / 10,
+            Effect = (a, t) => 2 + WarbandStats.AbilityStat(a.Unit) / 10,
             AreaOfEffect = 1,
             Type = StatusEffectType.Poisoned,
             Tier = 0,
@@ -1602,13 +1697,13 @@ static class SpellList
             {
                 a.CastOffensiveSpell(Flamberge, t);
                 TacticalGraphicalEffects.CreateFireBall(a.Position, t.Position, t);
-                TacticalUtilities.CreateEffectWithPattern(t.Position, a.Position, TileEffectType.Fire, 1 + a.Unit.GetStat(Stat.Mind) / 30, 4, Flamberge.Pattern, Flamberge.AOEType);
+                TacticalUtilities.CreateEffectWithPattern(t.Position, a.Position, TileEffectType.Fire, 1 + a.Unit.GetStat(Stat.Mind) / 30, 4, Flamberge.Pattern, Flamberge.AOEType, a.Unit);
             },
             OnExecuteTile = (a, l) =>
             {
                 a.CastOffensiveSpell(Flamberge, null, l);
                 TacticalGraphicalEffects.CreateFireBall(a.Position, l, null);
-                TacticalUtilities.CreateEffectWithPattern(l, a.Position, TileEffectType.Fire, 1 + a.Unit.GetStat(Stat.Mind) / 30, 4, Flamberge.Pattern, Flamberge.AOEType);
+                TacticalUtilities.CreateEffectWithPattern(l, a.Position, TileEffectType.Fire, 1 + a.Unit.GetStat(Stat.Mind) / 30, 4, Flamberge.Pattern, Flamberge.AOEType, a.Unit);
             },
         };
         SpellDict[SpellTypes.Flamberge] = Flamberge;
@@ -1630,7 +1725,7 @@ static class SpellList
             {
                 a.CastOffensiveSpell(ForkLightning, t);
                 TacticalGraphicalEffects.CreateFireBall(a.Position, t.Position, t);
-                TacticalUtilities.CreateEffectWithPattern(t.Position, a.Position, TileEffectType.Fire, 1 + a.Unit.GetStat(Stat.Mind) / 30, 4, Flamberge.Pattern, Flamberge.AOEType);
+                TacticalUtilities.CreateEffectWithPattern(t.Position, a.Position, TileEffectType.Fire, 1 + a.Unit.GetStat(Stat.Mind) / 30, 4, Flamberge.Pattern, Flamberge.AOEType, a.Unit);
             },
         };
         SpellDict[SpellTypes.ForkLightning] = ForkLightning;
@@ -1667,12 +1762,28 @@ static class SpellList
             },
         };
         SpellDict[SpellTypes.DivineNova] = DivineNova;
+        SpellDict[SpellTypes.Push] = new Spell { Name = "Push", Id = "push", SpellType = SpellTypes.Push,
+            Description = "Make a melee attack. Normal and critical hits deal 75% damage and push the target away.",
+            AcceptibleTargets = new List<AbilityTargets> { AbilityTargets.Enemy }, Range = new Range(1), Tier = 1, Resistable = true,
+            OnExecute = (a, t) => { } };
+        SpellDict[SpellTypes.CalledShot] = new Spell { Name = "Called Shot", Id = "called-shot", SpellType = SpellTypes.CalledShot,
+            Description = "Make a ranged attack with +20% accuracy.",
+            AcceptibleTargets = new List<AbilityTargets> { AbilityTargets.Enemy }, Range = new Range(4), Tier = 1, Resistable = true,
+            OnExecute = (a, t) => { } };
+        SpellDict[SpellTypes.GutPunch] = new Spell { Name = "Gut Punch", Id = "gut-punch", SpellType = SpellTypes.GutPunch, Description = "Melee attack for 80% damage. A hit increases the target's captive escape chance by 15% for 3 turns.", AcceptibleTargets = new List<AbilityTargets> { AbilityTargets.Enemy }, Range = new Range(1), Tier = 1, OnExecute = (a, t) => { } };
+        SpellDict[SpellTypes.Defend] = new Spell { Name = "Defend", Id = "defend", SpellType = SpellTypes.Defend, Description = "Spend remaining AP to halve incoming damage until the next turn.", AcceptibleTargets = new List<AbilityTargets> { AbilityTargets.Self }, Range = new Range(0), Tier = 1, OnExecute = (a, t) => { } };
+        SpellDict[SpellTypes.Rush] = new Spell { Name = "Rush", Id = "rush", SpellType = SpellTypes.Rush, Description = "Ignore opportunity attacks for the rest of this turn. Costs no AP.", AcceptibleTargets = new List<AbilityTargets> { AbilityTargets.Self }, Range = new Range(0), Tier = 1, OnExecute = (a, t) => { } };
+        SpellDict[SpellTypes.PinDown] = new Spell { Name = "Pin Down", Id = "pin-down", SpellType = SpellTypes.PinDown, Description = "Ranged attack for 80% damage. A hit removes 1 AP next turn, to a minimum of 1.", AcceptibleTargets = new List<AbilityTargets> { AbilityTargets.Enemy }, Range = new Range(4), Tier = 1, OnExecute = (a, t) => { } };
+        SpellDict[SpellTypes.Suppress] = new Spell { Name = "Suppress", Id = "suppress", SpellType = SpellTypes.Suppress, Description = "Ranged attack. A hit reduces the target's ranged and magic accuracy by 15% until the end of its next turn.", AcceptibleTargets = new List<AbilityTargets> { AbilityTargets.Enemy }, Range = new Range(4), Tier = 1, OnExecute = (a, t) => { } };
     }
 }
 
 
 public class Spell
 {
+#if UNITY_EDITOR
+    internal static int AuditEnemyPushCasts, AuditEnemyPushMoves, AuditEnemyCalledCasts;
+#endif
     internal string Name;
     internal string Id;
     internal string Description;
@@ -1715,20 +1826,30 @@ public class Spell
     
 
     internal bool IsSummoning => SpellType == SpellTypes.Summon || SpellType == SpellTypes.SummonDoppelganger || SpellType == SpellTypes.SummonSpawn;
-    internal bool AvailableFor(Actor_Unit actor) => !IsSummoning || State.GameManager.TacticalMode.CanSummon(actor);
+    internal bool IsWeaponAbility => SpellType == SpellTypes.Push || SpellType == SpellTypes.CalledShot || SpellType == SpellTypes.GutPunch || SpellType == SpellTypes.PinDown || SpellType == SpellTypes.Suppress;
+    internal bool IsRangedWeaponAbility => SpellType == SpellTypes.CalledShot || SpellType == SpellTypes.PinDown || SpellType == SpellTypes.Suppress;
+    internal bool IsSelfAbility => SpellType == SpellTypes.Defend || SpellType == SpellTypes.Rush;
+    internal int Cooldown(Actor_Unit actor) => SpellType == SpellTypes.Push ? actor.Unit.PushCooldown : SpellType == SpellTypes.CalledShot ? actor.Unit.CalledShotCooldown : SpellType == SpellTypes.GlueBomb ? actor.Unit.GlueBombCooldown : SpellType == SpellTypes.GutPunch ? actor.Unit.GutPunchCooldown : SpellType == SpellTypes.Defend ? actor.Unit.DefendCooldown : SpellType == SpellTypes.Rush ? actor.Unit.RushCooldown : SpellType == SpellTypes.PinDown ? actor.Unit.PinDownCooldown : SpellType == SpellTypes.Suppress ? actor.Unit.SuppressCooldown : 0;
+    internal string UnavailableReason(Actor_Unit actor) => Cooldown(actor) > 0 ? "cooldown: " + Cooldown(actor) : IsWeaponAbility ? "weapon required" : "limit reached";
+    internal float HitChance(Actor_Unit actor, Actor_Unit target) => IsWeaponAbility ? Math.Max(0f, Math.Min(1f, target.GetAttackChance(actor, IsRangedWeaponAbility, true) + (SpellType == SpellTypes.CalledShot ? .2f : 0))) : Resistable ? target.GetMagicChance(actor, this) : 1f;
+    internal bool AvailableFor(Actor_Unit actor) => (SpellType != SpellTypes.GlueBomb || actor.Unit.GlueBombCooldown <= 0) &&
+        (!(IsWeaponAbility || IsSelfAbility) || (Cooldown(actor) <= 0 && (IsSelfAbility || (IsRangedWeaponAbility ? actor.BestRanged != null : actor.Unit.Items.Any(i => i is Weapon w && w.Range <= 1))))) &&
+        (!IsSummoning || State.GameManager.TacticalMode.CanSummon(actor));
+    internal bool CanCastFrom(Actor_Unit actor, Vec2i position) => AvailableFor(actor) && (IsSelfAbility || (IsWeaponAbility && !IsRangedWeaponAbility) || !OpportunityAttacks.HasAdjacentEnemy(actor, position));
 
     internal bool IsConsumption { get { return SpellType == SpellTypes.Maw || SpellType == SpellTypes.GateMaw || SpellType == SpellTypes.ForceFeed; } }
     internal bool AllowsDownedTarget { get { return IsConsumption || SpellType == SpellTypes.SummonDoppelganger; } }
 
     internal bool TryCast(Actor_Unit actor, Vec2i location)
     {
-        if (actor.Surrendered || !AvailableFor(actor)) return false;
+        if (actor.Surrendered || !CanCastFrom(actor, actor.Position)) return false;
         if (IsRetired)
             return false;
         if ((actor.Unit.Mana >= ManaCost || IsFree) && actor.Movement > 0)
         {
             int startMana = actor.Unit.Mana;
             OnExecuteTile(actor, location);
+            if (SpellType == SpellTypes.GlueBomb && actor.Unit.Mana != startMana) actor.Unit.GlueBombCooldown = 6;
             if ((actor.Unit.SingleUseSpells?.Contains(SpellType) ?? false) && actor.Unit.Mana != startMana)
             {
                 actor.Unit.SingleUseSpells.Remove(SpellType);
@@ -1740,13 +1861,44 @@ public class Spell
     }
     internal bool TryCast(Actor_Unit actor, Actor_Unit target)
     {
-        if (!AvailableFor(actor) || actor.Surrendered || (target.Surrendered && !AllowsDownedTarget && (this is DamageSpell || AcceptibleTargets.Contains(AbilityTargets.Enemy)))) return false;
+        if (IsSelfAbility)
+        {
+            if (target != actor || actor.Surrendered || (SpellType == SpellTypes.Defend && actor.Movement <= 0) || !CanCastFrom(actor, actor.Position) || !actor.Unit.SpendMana(ManaCost)) return false;
+            if (SpellType == SpellTypes.Defend) { actor.Unit.DefendCooldown = 3; actor.Unit.ApplyStatusEffect(StatusEffectType.Defending, .5f, 1); actor.ClearMovement(); }
+            else { actor.Unit.RushCooldown = 3; actor.Unit.ApplyStatusEffect(StatusEffectType.Rushing, 1, 1); }
+            return true;
+        }
+        if (IsWeaponAbility)
+        {
+            if (target == null || target.Surrendered || actor.Surrendered || actor.Movement <= 0 || !CanCastFrom(actor, actor.Position) || actor.Unit.Mana < ManaCost) return false;
+            bool ranged = IsRangedWeaponAbility;
+            int distance = actor.Position.GetNumberOfMovesDistance(target.Position);
+            if (distance < 1 || distance > (ranged ? actor.BestRanged.Range : 1) || (ranged && distance < 2)) return false;
+            if (!actor.Unit.SpendMana(ManaCost)) return false;
+            if (SpellType == SpellTypes.CalledShot) actor.Unit.CalledShotCooldown = 3;
+            else if (SpellType == SpellTypes.Push) actor.Unit.PushCooldown = 3;
+            else if (SpellType == SpellTypes.GutPunch) actor.Unit.GutPunchCooldown = 3;
+            else if (SpellType == SpellTypes.PinDown) actor.Unit.PinDownCooldown = 2;
+            else if (SpellType == SpellTypes.Suppress) actor.Unit.SuppressCooldown = 2;
+#if UNITY_EDITOR
+            int beforeX = target.Position.x, beforeY = target.Position.y;
+            if (actor.Unit.Side == 1) { if (SpellType == SpellTypes.CalledShot) AuditEnemyCalledCasts++; else if (SpellType == SpellTypes.Push) AuditEnemyPushCasts++; }
+#endif
+            actor.Attack(target, ranged, damageMultiplier: SpellType == SpellTypes.GutPunch || SpellType == SpellTypes.PinDown ? .8f : 1f, push: SpellType == SpellTypes.Push, accuracyBonus: SpellType == SpellTypes.CalledShot ? .2f : 0, weaponSkill: SpellType);
+            if (SpellType == SpellTypes.GutPunch) actor.ClearMovement();
+#if UNITY_EDITOR
+            if (actor.Unit.Side == 1 && SpellType == SpellTypes.Push && (target.Position.x != beforeX || target.Position.y != beforeY)) AuditEnemyPushMoves++;
+#endif
+            return true;
+        }
+        if (!CanCastFrom(actor, actor.Position) || actor.Surrendered || (target.Surrendered && !AllowsDownedTarget && (this is DamageSpell || AcceptibleTargets.Contains(AbilityTargets.Enemy)))) return false;
         if (IsRetired)
             return false;
         if ((actor.Unit.Mana >= ManaCost || IsFree) && actor.Movement > 0)
         {
             int startMana = actor.Unit.Mana;
             OnExecute(actor, target);
+            if (SpellType == SpellTypes.GlueBomb && actor.Unit.Mana != startMana) actor.Unit.GlueBombCooldown = 6;
             if ((actor.Unit.SingleUseSpells?.Contains(SpellType) ?? false) && actor.Unit.Mana != startMana)
             {
                 actor.Unit.SingleUseSpells.Remove(SpellType);
@@ -1757,7 +1909,9 @@ public class Spell
         return false;
     }
 
-    internal int ManaCost => IsSummoning ? 32 : 2 * (int)Math.Pow(2, Tier);
+    internal int ManaCost => IsWeaponAbility || IsSelfAbility ? 12 : SpellType == SpellTypes.Summon || SpellType == SpellTypes.MassValor || SpellType == SpellTypes.MassShield ? 48 : IsSummoning ? 32 :
+        SpellType == SpellTypes.Valor || SpellType == SpellTypes.Shield ? 16 :
+        Tier == 1 && this is DamageSpell ? 6 : Math.Max(16, 4 * (int)Math.Pow(2, Tier));
 
 
 }

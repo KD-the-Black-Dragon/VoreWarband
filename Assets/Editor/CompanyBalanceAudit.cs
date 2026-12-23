@@ -1,4 +1,28 @@
 // Added by this fork for the VoreWar mercenary-company conversion.
+// 2026-12-07: Compare wolf-versus-mantis duels and small-company mantis encounters.
+// 2026-12-06: Recheck recent campaign changes, leader focus switching and early enemy caps.
+// 2026-12-03: Add focused checks for recovery, encounters, training and mercy offers.
+// 2026-12-01: Accept extended campaign experience thresholds in wage checks.
+// 2026-12-01: Verify revised vore-rule research fixtures against their simulated starts.
+// 2026-12-01: Replay identical deployment and terrain with independent combat random seeds.
+// 2026-11-30: Verify calibrated summon, group-magic and animal research battles.
+// 2026-11-30: Select animal encounters without sponsored ultimate spells for manual testing.
+// 2026-11-30: Measure power-matched summons, their variability and creation time.
+// 2026-11-30: Compare leveled melee animals and isolate summon/group-buff contributions.
+// 2026-11-30: Select a generated higher-budget formation for human research battles.
+// 2026-11-30: Check synthetic battle-recording serialization and isolated replay.
+// 2026-11-30: Audit trainer purchase ownership and weapon-ability combat behavior.
+// 2026-11-30: Exercise carrier reactions, save persistence and pursuit risk in a synthetic battle.
+// 2026-11-30: Compare weapon abilities in paired enemy loadout studies.
+// 2026-11-29: Compare curated animal roles in leveled mixed formations.
+// 2026-11-29: Compare summon behavior in varied synthetic squad sizes.
+// 2026-11-29: Verify absorption does not restore predator health.
+// 2026-11-29: Verify summoned unit levels and safely track freed prey in battle measurements.
+// 2026-11-29: Verify new group buffs and ranged-only protection in synthetic combat.
+// 2026-11-29: Replay prior battles with appropriate high-level utility spellbooks.
+// 2026-11-29: Equip advanced mage books in high-level challenge fixtures.
+// 2026-11-29: Compare substantially stronger enemy forces for human challenge research.
+// 2026-11-29: Compare mirrored companies and varied tactical matchups.
 // 2026-11-28: Measure experimental high-VOR enemy captures and carrier movement.
 // 2026-11-28: Check all regular enemy levels and measure digestion timing.
 // 2026-11-28: Record individual experience in synthetic battle snapshots.
@@ -77,6 +101,9 @@ public static partial class CompanyBalanceAudit
             fledCompany,fledEnemies,permanentLosses,newInjuries,goldReward,revivalCost,gearValue,fixtureFunding,setupSpent;
         public int weaponHits,weaponMisses,spells,swallows,escapes,opportunities,enemyDamageToCompany,mostDamageToOneMember,lastActionRound,roundsAfterLastAction;
         public int livingCompanyCaptures, carrierMovesAway, carrierMovesCloser, carrierMovesOther;
+        public int carrierThreatenedRetreats;
+        public int pursuitRiskyPlans;
+        public int enemyPushCasts, enemyPushMoves, enemyCalledCasts;
         public int firstAllDownedOrSwallowedRound,firstNoActiveEnemyRound,firstCompanyDownedOrSwallowedRound,firstSideDownedOrSwallowedRound,initialClosestDistance,companyFormationWidth,enemyFormationWidth,mapSize;
         public double companyPower,enemyPower,seconds;
         public int autoResolveSaveFiles;
@@ -115,7 +142,9 @@ public static partial class CompanyBalanceAudit
         public int enemyDamageBonus;
         public float enemyAccuracyBonus;
         public string spellReview;
+        public string researchSnapshot, researchMassBook, weaponStudy, summonStudy;
         public bool oneBowUpgrade;
+        public bool wolfDuel;
         public int[] fixedEnemyRaces; public int fixedEnemyRating;
         public double auditBudget, auditRelativeBudget; public int auditEnemyRating;
         public string naturalOffer; public int naturalDay, naturalReputation, naturalWins, forcedAuditRating;
@@ -143,6 +172,20 @@ public static partial class CompanyBalanceAudit
     static object C(object obj,string name,params object[] args)
     {var type=obj as Type??obj.GetType();return type.GetMethods(Flags).First(m=>m.Name==name && m.GetParameters().Length==args.Length).Invoke(obj is Type?null:obj,args);}
     static IList L(object obj,string name) {return (IList)G(obj,name);}
+    static string StartingConditions(TacticalMode mode)
+    {
+        var tiles = (TacticalTileType[,])G(mode, "tiles");
+        var blocked = (bool[,])G(mode, "BlockedTile");
+        var fingerprint = new System.Text.StringBuilder();
+        fingerprint.Append(tiles.GetLength(0)).Append('x').Append(tiles.GetLength(1)).Append('\n');
+        for (int x = 0; x < tiles.GetLength(0); x++) for (int y = 0; y < tiles.GetLength(1); y++)
+            fingerprint.Append((int)tiles[x,y]).Append(':').Append(blocked[x,y] ? 1 : 0).Append(',');
+        foreach (var actor in L(mode, "units").Cast<Actor_Unit>())
+            fingerprint.Append('\n').Append(actor.Unit.Side).Append(':').Append(actor.Unit.Race).Append(':').Append(actor.Unit.Level)
+                .Append(':').Append(actor.Unit.Name).Append(':').Append(actor.Position.x).Append(':').Append(actor.Position.y)
+                .Append(':').Append(actor.Unit.Health).Append(':').Append(actor.Unit.Mana);
+        return fingerprint.ToString();
+    }
     static string Id(object obj) {return (string)G(obj,"Id");}
     static Unit U(object obj) {return (Unit)G(obj,"Unit");}
     static byte[] Encode(object state) {return (byte[])C(T("CompanyCampaignSave"),"Encode",state);}
@@ -214,6 +257,14 @@ public static partial class CompanyBalanceAudit
         if (mapSize < 8 || mapSize > 60) throw new ArgumentOutOfRangeException("Synthetic map size must be between 8 and 60.");
         S(T("Config"),"World",copied);S(copied,"AutoScaleTactical",Environment.GetCommandLineArgs().Contains("-balanceNaturalContracts"));S(copied,"TacticalSizeX",mapSize);S(copied,"TacticalSizeY",mapSize);
         Preference("WatchAIBattles",true);Preference("SkipAIOnlyStats",false);Preference("AutoUseAI",false);
+        if (Environment.GetCommandLineArgs().Contains("-balanceCampaignFollowup"))
+        {
+            VerifyCampaignFollowup(); report.complete = true; WriteReport(); yield break;
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceTrainerCheck"))
+        {
+            VerifyTrainer(); report.complete = true; WriteReport(); yield break;
+        }
         if (Environment.GetCommandLineArgs().Contains("-balanceDigestionPacing"))
         {
             var asset = Resources.Load<TextAsset>("ResearchBattles/round3-3");
@@ -248,7 +299,7 @@ public static partial class CompanyBalanceAudit
                     int required = (int)Math.Ceiling(target.Unit.MaxHealth * percent / 100.0), total = 0, turns = 0;
                     while (turns < damage.Count && total < required) total += damage[turns++];
                     output.Add(percent + "%=" + turns + " damaging turns");
-                    if (turns != percent / 10 + 1) throw new Exception("Unexpected digestion duration at level " + level + ", " + percent + "%: " + turns);
+                    if (total < required || turns != percent / 10 + 1) throw new Exception("Unexpected digestion duration at level " + level + ", " + percent + "%: " + turns);
                 }
             }
             File.WriteAllLines(Path.Combine(report.directory, "digestion-pacing.txt"), output.ToArray());
@@ -346,12 +397,56 @@ public static partial class CompanyBalanceAudit
             File.WriteAllLines(Path.Combine(report.directory, "pacing-weapon-previews.csv"), lines.ToArray());
             report.complete = true; WriteReport(); yield break;
         }
+        if (Environment.GetCommandLineArgs().Contains("-balanceRecordingCheck"))
+        {
+            var asset = Resources.Load<TextAsset>("ResearchBattles/round10-1");
+            var campaign = C(T("CompanyCampaignSave"), "Decode", asset.bytes);
+            C(view, "StartResearchBattle", campaign);
+            var session = G(gm, "CompanyBattle");
+            var actors = L(gm.TacticalMode, "units").Cast<Actor_Unit>().ToArray();
+            actors[0].Unit.Health = Math.Max(1, actors[0].Unit.Health - 3);
+            C(session, "Capture");
+            var original = C(T("CompanySnapshot"), "Take", campaign);
+            var settings = new Dictionary<string, object>();
+            var worldConfig = G(T("Config"), "World");
+            foreach (var field in typeof(WorldConfig).GetFields(Flags))
+                if (!field.IsStatic && (field.FieldType.IsPrimitive || field.FieldType.IsEnum || field.FieldType == typeof(string)))
+                    settings[field.Name] = field.GetValue(worldConfig);
+            var record = Activator.CreateInstance(T("CompanyBattleRecording"), true);
+            S(record, "Campaign", original); S(record, "WorldSettings", settings);
+            S(record, "ContentToggles", new Dictionary<string, bool>((Dictionary<string, bool>)G(worldConfig, "Toggles")));
+            var request = Activator.CreateInstance(T("CompanySaveWorker").GetNestedType("Request", Flags), true);
+            S(request, "State", original); S(request, "Recording", record); S(request, "RecordingDirectory", report.directory);
+            C(T("CompanySaveWorker"), "WriteRecording", request);
+            string path = Directory.GetFiles(report.directory, "*.vwbattle").Single();
+            var loaded = C(T("ResearchBattleMenu"), "ReadRecording", path);
+            var saved = G(loaded, "Campaign");
+            C(T("CompanyBattleSnapshot"), "RequirePreserved", original, saved);
+            var configured = C(T("ResearchBattleMenu"), "RecordingConfig", loaded, worldConfig);
+            foreach (var pair in settings)
+                if (!Equals(typeof(WorldConfig).GetField(pair.Key, Flags).GetValue(configured), pair.Value))
+                    throw new Exception("Recorded world setting changed: " + pair.Key);
+            C(session, "AbandonForLoad"); gm.Start_Mode.ReturnToStart();
+            var configBefore = worldConfig; S(T("Config"), "World", configured);
+            C(view, "StartRecordedBattle", saved);
+            var replay = G(gm, "CompanyBattle");
+            if (replay == null || !(bool)G(replay, "IsResearch")) throw new Exception("Recording was not isolated.");
+            C(replay, "Capture");
+            C(T("CompanyBattleSnapshot"), "RequirePreserved", original, saved);
+            C(replay, "Autosave", false);
+            C(replay, "Complete", L(gm.TacticalMode, "units").Cast<Actor_Unit>().ToArray(), false);
+            C(view, "Update");
+            S(T("Config"), "World", configBefore);
+            if (G(gm, "CompanyBattle") != null || gm.CurrentScene != gm.Start_Mode) throw new Exception("Recorded battle did not return to menu.");
+            File.WriteAllText(Path.Combine(report.directory, "recording-check.txt"), "Recorded, restored and replayed a damaged synthetic company; settings and tactical state preserved; isolated return succeeded.");
+            report.complete = true; WriteReport(); yield break;
+        }
         if (Environment.GetCommandLineArgs().Contains("-balanceResearchCheck"))
         {
             var lines = new List<string>();
             for (int index = 1; index <= 3; index++)
             {
-                var asset = Resources.Load<TextAsset>("ResearchBattles/round4-" + index);
+                var asset = Resources.Load<TextAsset>("ResearchBattles/round15-" + index);
                 if (asset == null) throw new Exception("Research setup asset missing: " + index);
                 var campaign = C(T("CompanyCampaignSave"), "Decode", asset.bytes);
                 var view = G(gm.Start_Mode, "CompanySaveView");
@@ -360,11 +455,16 @@ public static partial class CompanyBalanceAudit
                 if (session == null || !(bool)G(session, "IsResearch")) throw new Exception("Research session did not start: " + index);
                 var actors = L(gm.TacticalMode, "units").Cast<Actor_Unit>().ToArray();
                 int company = actors.Count(a => a.Unit.Side == 0), enemies = actors.Count(a => a.Unit.Side == 1);
-                if (company != (index == 3 ? 8 : 4) || enemies != (index == 1 ? 6 : index == 2 ? 5 : 8))
+                if (company != 3 || enemies != 1)
                     throw new Exception("Unexpected research battle roster: " + index + " " + company + " vs " + enemies);
-                if (actors.Count(a => a.Unit.Side == 1 && a.Unit.GetStatBase(Stat.Voracity) >= 40) < 2)
-                    throw new Exception("Research predators lost their elevated VOR: " + index);
-                C(session, "Autosave");
+                int targetLevel = index == 1 ? 1 : index == 2 ? 3 : 5;
+                if (!actors.Any(a => a.Unit.Side == 1 && a.Unit.Race == Race.Mantis && a.Unit.Level == targetLevel)) throw new Exception("Expected Mantis level " + targetLevel);
+                string reference = index == 1 ? "Logs/balance34f-5cf7b91b452d436ba6035f16d8ef0ace/5203-company-l1-mantis-l1/initial-company.bin" :
+                    index == 2 ? "Logs/balance34f-5cf7b91b452d436ba6035f16d8ef0ace/5208-company-l3-mantis-l3/initial-company.bin" :
+                    "Logs/balance34f-5cf7b91b452d436ba6035f16d8ef0ace/5201-company-l3-mantis-l5/initial-company.bin";
+                if (!asset.bytes.SequenceEqual(File.ReadAllBytes(reference)))
+                    throw new Exception("Research snapshot differs from the original simulation: " + index);
+                C(session, "Autosave", false);
                 C(session, "Complete", actors, false);
                 C(view, "Update");
                 if (G(gm, "CompanyBattle") != null || gm.CurrentScene != gm.Start_Mode)
@@ -373,6 +473,81 @@ public static partial class CompanyBalanceAudit
                 yield return null;
             }
             File.WriteAllLines(Path.Combine(report.directory, "research-check.txt"), lines.ToArray());
+            report.complete = true; WriteReport(); yield break;
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceAnimalGrowthCheck"))
+        {
+            var lines = new List<string> { "species,level,str,agi,int,vor" };
+            foreach (Race race in new[]{Race.SpitterSlugs,Race.SpringSlugs,Race.FeralWolves,Race.CoralSlugs,Race.Mantis,Race.RockSlugs})
+            {
+                var state = C(T("CompanyCampaign"), "Generate", 8131, false);
+                var unit = U(C(T("CompanyContracts"), "Enemy", state, race, 1));
+                var stats = new[]{Stat.Strength,Stat.Agility,Stat.Intelligence,Stat.Voracity};
+                for (int level = 1; level <= 10; level++)
+                {
+                    if (unit.Level != level) throw new Exception("Animal level mismatch: " + race);
+                    var current = stats.Select(s => unit.GetStatBase(s)).ToArray();
+                    if (level == 1 || level == 6 || level == 10)
+                        lines.Add(race + "," + level + "," + string.Join(",", current.Select(x => x.ToString()).ToArray()));
+                    if (level == 10) break;
+                    C(T("WarbandStats"), "LevelAnimal", unit);
+                    var next = stats.Select(s => unit.GetStatBase(s)).ToArray();
+                    int primary = race == Race.SpitterSlugs ? 1 : 0;
+                    if (Enumerable.Range(0, 4).Any(i => next[i] < current[i] + 1) ||
+                        next[primary] < current[primary] + 2 || next[3] < current[3] + 2)
+                        throw new Exception("Missing expected animal stat growth: " + race + " level " + level);
+                }
+            }
+            File.WriteAllLines(Path.Combine(report.directory, "animal-growth.csv"), lines.ToArray());
+            report.complete = true; WriteReport(); yield break;
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceSummonCalibration"))
+        {
+            Activator.CreateInstance(typeof(World), Flags, null, new[] { G(T("CompanyEquipment"), "Repository") }, null);
+            var lines = new List<string> { "level,kind,int,target,species,summon_level,power,elapsed_ms" };
+            var all = ((IEnumerable)C(T("SpeciesPolicy"), "GetAvailable", Enum.Parse(T("SpeciesUse"), "CreatureSummon"))).Cast<Race>().ToArray();
+            if (all.Length < 1) throw new Exception("No animals available to summon.");
+            if ((int)C(G(typeof(State), "RaceSettings"), "GetBaseAP", Race.RockSlugs) != 1)
+                throw new Exception("Official Rock Slug AP is not 1.");
+            foreach (string id in new[] { "spell.summon", "spell.massvalor", "spell.massshield" })
+                if ((int)G(C(T("CompanyEquipment"), "Find", id), "Cost") != 1000)
+                    throw new Exception("Ultimate spellbook price is incorrect: " + id);
+            foreach (string name in new[] { "Summon", "MassValor", "MassShield" })
+                if ((int)G(G(T("SpellList"), name), "ManaCost") != 48)
+                    throw new Exception("Ultimate spell mana cost is incorrect: " + name);
+            foreach (int level in new[] { 5, 10 })
+                foreach (string kind in new[] { "mage", "weak-mage", "warrior" })
+                    for (int seed = 33001; seed < 33011; seed++)
+                    {
+                        State.Rand = new Rand(seed);
+                        var campaign = C(T("CompanyCampaign"), "Generate", seed, false);
+                        var person = C(T("CompanyEconomy"), "Create", campaign, kind == "warrior" ? Race.Gnolls : Race.Lizards,
+                            kind == "warrior" ? 0 : 2, false, level, false, null);
+                        var caster = U(person);
+                        int intelligence = kind == "weak-mage" ? 10 : 10 + 4 * (level - 1);
+                        caster.SetStatBase(Stat.Intelligence, intelligence);
+                        double target = (double)C(T("WarbandStats"), "SummonPowerTarget", caster);
+                        var watch = Stopwatch.StartNew();
+                        var animal = (Unit)C(T("SpellList"), "CreatePowerMatchedAnimal", caster, all);
+                        watch.Stop();
+                        double power = (double)C(T("CompanyPower"), "Healthy", animal);
+                        if (animal == null || animal.Level < 1 || animal.Level > level + 5 || animal.Health != animal.MaxHealth)
+                            throw new Exception("Power-matched summon is invalid.");
+                        if (animal.Race == Race.RockSlugs && (int)C(G(animal, "SpeciesSettings"), "GetBaseAP", Race.RockSlugs) != 1)
+                            throw new Exception("Newly generated Rock Slug does not have 1 AP.");
+                        lines.Add(level + "," + kind + "," + intelligence + "," + target.ToString("F2", CultureInfo.InvariantCulture) + "," + animal.Race + "," + animal.Level + "," + power.ToString("F2", CultureInfo.InvariantCulture) + "," + watch.Elapsed.TotalMilliseconds.ToString("F2", CultureInfo.InvariantCulture));
+                    }
+            var exampleState = C(T("CompanyCampaign"), "Generate", 33999, false);
+            var exampleCaster = U(C(T("CompanyEconomy"), "Create", exampleState, Race.Lizards, 2, false, 6, false, null));
+            exampleCaster.SetStatBase(Stat.Intelligence, 30);
+            foreach (Race race in all)
+            {
+                var animal = (Unit)C(T("SpellList"), "CreatePowerMatchedAnimal", exampleCaster, new[] { race });
+                if (animal.Race != race || (race == Race.RockSlugs && (int)C(G(animal, "SpeciesSettings"), "GetBaseAP", race) != 1))
+                    throw new Exception("Forced-species summon is incorrect: " + race);
+                lines.Add("6,forced-mage,30," + ((double)C(T("WarbandStats"), "SummonPowerTarget", exampleCaster)).ToString("F2", CultureInfo.InvariantCulture) + "," + race + "," + animal.Level + "," + ((double)C(T("CompanyPower"), "Healthy", animal)).ToString("F2", CultureInfo.InvariantCulture) + ",0");
+            }
+            File.WriteAllLines(Path.Combine(report.directory, "summon-calibration.csv"), lines.ToArray());
             report.complete = true; WriteReport(); yield break;
         }
         if (Environment.GetCommandLineArgs().Contains("-balanceAnimalProfile"))
@@ -584,6 +759,108 @@ public static partial class CompanyBalanceAudit
             scenarios = cases.ToArray();
             report.assumptions.Add("Relative-power sensitivity only: healthy three-level-2, four-level-3, and sponsored eight-level-10 companies against normally generated enemy rosters at 60/75/90 percent of company power. Levels, gear, fixed budgets, and composition are diagnostic, not real campaign projections. No shield or carryover.");
         }
+        if (Environment.GetCommandLineArgs().Contains("-balanceMantisStudy"))
+        {
+            var cases = new List<Scenario>();
+            foreach (int level in new[] { 1, 3, 5, 10 })
+                cases.Add(new Scenario { name = "wolf-v-mantis-l" + level, roles = new[] { 0 }, level = level, leaderLevel = level,
+                    rating = level, wolfDuel = true, fixedEnemyRaces = new[] { 8 }, fixedEnemyRating = level });
+            foreach (int level in new[] { 1, 3, 5 })
+                foreach (int count in new[] { 2, 3 })
+                    cases.Add(new Scenario { name = count + "-wolves-v-mantis-l" + level, roles = Enumerable.Repeat(0, count).ToArray(), level = level, leaderLevel = level,
+                        rating = level, wolfDuel = true, fixedEnemyRaces = new[] { 8 }, fixedEnemyRating = level });
+            foreach (int teamLevel in new[] { 1, 3 })
+                foreach (int enemyLevel in new[] { 1, 3, 5 })
+                    cases.Add(new Scenario { name = "company-l" + teamLevel + "-mantis-l" + enemyLevel,
+                        roles = new[] { 2, 0, 1 }, level = teamLevel, leaderLevel = teamLevel, rating = enemyLevel,
+                        fixedEnemyRaces = new[] { 8 }, fixedEnemyRating = enemyLevel });
+            scenarios = cases.ToArray();
+            if (Environment.GetCommandLineArgs().Contains("-balanceWolfPacks")) scenarios = scenarios.Where(s => s.wolfDuel && s.roles.Length > 1).ToArray();
+            report.assumptions.Add("Independent native AI trials: equal-level wolf versus Mantis, and healthy three-member mage/warrior/archer companies versus one Mantis at controlled levels. The AI does not predict human tactics. Fixtures ignore campaign level restrictions for measurement.");
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceAnimalDuels") || Environment.GetCommandLineArgs().Contains("-balanceAnimalDuelsAdvanced"))
+        {
+            var duels = new List<Scenario>();
+            bool advanced = Environment.GetCommandLineArgs().Contains("-balanceAnimalDuelsAdvanced");
+            foreach (int level in advanced ? new[] { 5, 10 } : new[] { 1, 5, 10 })
+                foreach (int animal in new[] { 4, 5, 6, 7, 8 })
+                    foreach (int equipment in advanced ? new[] { level == 5 ? 2 : 3 } : new[] { 0, 1 })
+                        duels.Add(new Scenario { name="duel-l"+level+"-animal"+animal+"-gear"+equipment,
+                            roles=new[]{0}, level=level, leaderLevel=level, rating=level, gear=equipment,
+                            fixedEnemyRaces=new[]{animal}, fixedEnemyRating=level });
+            scenarios = duels.ToArray();
+            report.assumptions.Add("One ordinary Gnoll warrior, not a leader, versus one animal of the same level. Gear 0 is starting equipment; gear 1–3 is a matching full warrior loadout. Native AI on both sides; no summon, company bonus, or campaign progression.");
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balancePlaytestGenerated"))
+        {
+            scenarios = new[] { new Scenario { name="playtest-generated", roles=new[]{0,0,0,1,1,2},
+                level=8, leaderLevel=8, rating=10, gear=2, auditRelativeBudget=IntArgument("-balancePlaytestBudget", 115) / 100.0, auditEnemyRating=10 } };
+            report.assumptions.Add("Generated force with a controlled relative budget against a healthy six-member company; not a naturally offered contract or a prediction of human success.");
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceHardStudy"))
+        {
+            scenarios = new[] { 135, 155, 175 }.Select(percent => new Scenario {
+                name="hard-level10-p" + percent, roles=new[]{0,0,0,1,1,1,2,2},
+                level=10, leaderLevel=10, rating=12, gear=2,
+                auditRelativeBudget=percent / 100.0, auditEnemyRating=percent == 135 ? 12 : percent == 155 ? 15 : 20
+            }).ToArray();
+            report.assumptions.Add("Independent healthy level-10 companies versus experimental enemy budgets; these are not normal contract offers or forecasts of human performance.");
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceSummonImpact"))
+        {
+            var cases = new List<Scenario>();
+            foreach (string layout in new[] { "slug", "mixed" })
+                foreach (string magic in new[] { "baseline", "summon", "valor", "both" })
+                    cases.Add(new Scenario { name="summon-impact-"+layout+"-"+magic, summonStudy=magic,
+                        researchSnapshot=layout == "slug" ? "Logs/balance34f-d88ee78d09e84cb19ce13def0c00e983/12301-animal-slug-mix/initial-company.bin" :
+                            "Logs/balance34f-e505e7959d9f4b3a8dc91e1f9629bf07/12503-animal-mantis-wolf/initial-company.bin" });
+            scenarios = cases.ToArray();
+            report.assumptions.Add("Matched fixed rosters: company mage receives baseline Bolt and Shield, or trades books for Summon, Mass Valor, or both. The opposing formation is identical at the start. Same seed is not identical random events once actions diverge.");
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceWeaponAbilityStudy"))
+        {
+            var cases = new List<Scenario>();
+            foreach (string layout in new[]{"slug", "mixed"})
+                foreach (string ability in new[]{"none", "push", "called", "both"})
+                    cases.Add(new Scenario { name="ability-" + layout + "-" + ability, weaponStudy=ability,
+                        researchSnapshot=layout == "slug" ? "Logs/balance34f-d88ee78d09e84cb19ce13def0c00e983/12301-animal-slug-mix/initial-company.bin" :
+                            "Logs/balance34f-e505e7959d9f4b3a8dc91e1f9629bf07/12503-animal-mantis-wolf/initial-company.bin" });
+            scenarios = cases.ToArray();
+            report.assumptions.Add("Paired fixed starting rosters: enemy sapients with eligible weapons receive the selected abilities in free spell slots. Same battle seed initially, but random sequences diverge during combat. No human-performance claim or campaign economy simulation.");
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceAnimalRolesStudy"))
+        {
+            scenarios = new[] {
+                new Scenario { name="animal-slug-mix", roles=new[]{0,0,1,2}, level=6, leaderLevel=6, rating=7, gear=1, fixedEnemyRaces=new[]{0,1,2,3,5}, fixedEnemyRating=7 },
+                new Scenario { name="animal-mantis-wolf", roles=new[]{0,0,0,1,1,2}, level=8, leaderLevel=8, rating=9, gear=2, fixedEnemyRaces=new[]{0,0,0,1,2,5,7,8}, fixedEnemyRating=9 }
+            };
+            report.assumptions.Add("Synthetic mixed formations include explicitly leveled animals; mage equipment is sponsored and results do not model campaign economics.");
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceSummonVariety"))
+        {
+            scenarios = new[] {
+                new Scenario { name="summon-four-v-five", roles=new[]{0,0,1,2}, level=6, leaderLevel=6, rating=7, gear=1, fixedEnemyRaces=new[]{0,0,1,2,3}, fixedEnemyRating=7 },
+                new Scenario { name="summon-six-v-six", roles=new[]{0,0,0,1,1,2}, level=8, leaderLevel=8, rating=9, gear=2, fixedEnemyRaces=new[]{0,0,0,1,2,0}, fixedEnemyRating=12 }
+            };
+            report.assumptions.Add("Synthetic midgame formations with a sponsored summon and group-buff book; no artificial combat bonus or carryover.");
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceBuffStudy"))
+        {
+            scenarios = new[] {
+                new Scenario { name="utility-balanced", researchSnapshot="Logs/balance34f-02bfaddaeb6a472995eb69148fcbb75b/11301-relative-level10-p90/initial-company.bin", researchMassBook="spell.massshield" },
+                new Scenario { name="utility-rematch", researchSnapshot="Logs/balance34f-4b7bd917894f4f16bc226531d969b0a2/11501-hard-level10-p135/initial-company.bin", researchMassBook="spell.massdeflect" },
+                new Scenario { name="utility-contested", researchSnapshot="Logs/balance34f-e6383ae0ce6541c5a18bda43a1cb6423/11401-hard-level10-p120/initial-company.bin", researchMassBook="spell.massdeflect" }
+            };
+            report.assumptions.Add("Fixed prior synthetic rosters replayed with summon, control and group buff books; no artificial company bonus. Not a campaign forecast.");
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceMirror"))
+        {
+            scenarios = new[] {
+                new Scenario { name="mirror-four-l3", roles=new[]{0,0,1,2}, level=3, leaderLevel=3, rating=3 },
+                new Scenario { name="mirror-six-l5", roles=new[]{0,0,0,1,1,2}, level=5, leaderLevel=5, rating=5, gear=1 }
+            };
+            report.assumptions.Add("Experimental mirror battles clone the company's units, stats, traits, levels and equipment onto the enemy side; names and sides differ. These are not naturally generated contracts.");
+        }
         if (Environment.GetCommandLineArgs().Contains("-balanceBudgetSweep"))
         {
             var cases = new List<Scenario>();
@@ -716,6 +993,190 @@ public static partial class CompanyBalanceAudit
     }
     static object[] Members(object state)
     {return L(state,"Members").Cast<object>().Select(m=>L(state,"Characters").Cast<object>().Single(c=>Id(c)==(string)G(m,"CharacterId"))).ToArray();}
+    static void VerifyCampaignFollowup()
+    {
+        var state = Fresh(73001, new[]{0,1,2}, 1, 8, true);
+        var members = Members(state);
+        var recovery = T("CompanyDailyRecovery");
+        if (Math.Abs((double)C(recovery, "Rate", false, false) - .025) > .000001 ||
+            Math.Abs((double)C(recovery, "Rate", true, false) - .20) > .000001 ||
+            Math.Abs((double)C(recovery, "Rate", true, true) - .30) > .000001)
+            throw new Exception("Campaign recovery rates differ from 2.5/20/30 percent.");
+        if (Math.Abs((double)G(T("CompanyInjuries"), "ModerateDailyRisk") - .07) > .000001 ||
+            Math.Abs((double)G(T("CompanyInjuries"), "SevereDailyRisk") - .14) > .000001)
+            throw new Exception("Daily complication risks differ from 7/14 percent.");
+        var unit = U(members[1]);
+        C(unit, "BeginCombat"); S(unit, "Health", 0); C(unit, "FinishCombat");
+        if (unit.Health != 1) throw new Exception("A zero-HP survivor did not return with 1 HP.");
+        unit.Health = unit.MaxHealth;
+        int gold = (int)G(state, "Gold");
+        C(T("CompanyEquipment"), "LearnUniversal", state, "accelerated-training-4", members[1]);
+        if ((int)C(T("CompanyEconomy"), "EarnedWageLevel", unit) < 4 ||
+            (int)G(state, "Gold") != gold - 300 ||
+            ((IList)G(unit, "UniversalSkills")).Contains("accelerated-training-4"))
+            throw new Exception("Accelerated Training did not immediately grant level-four XP.");
+        var other = U(members[2]);
+        C(T("CompanyEquipment"), "BuyAndEquip", state, "weapon.hunting", members[2]);
+        if (other.Items[6] == null || (string)G(other.Items[6], "CompanyDefinitionId") != "weapon.hunting")
+            throw new Exception("Direct weapon purchase did not equip the purchased bow.");
+
+        int cap = members.Max(m => U(m).Level);
+        int wildAnimals = 0, tamers = 0, highLevelAnimals = 0;
+        for (int trial = 0; trial < 24; trial++)
+        {
+            var wild = ((IEnumerable)C(T("CompanyRoadEvents"), "WildForce", state, 220.0)).Cast<object>().ToArray();
+            if (wild.Length == 0 || wild.Length > 8) throw new Exception("Wild encounter size is invalid.");
+            int sapients = wild.Count(c => C(T("SpeciesPolicy"), "GetKind", U(c).Race).ToString() == "Sapient");
+            if (sapients > 1 || sapients == wild.Length) throw new Exception("Wild encounter composition is invalid.");
+            if (wild.Any(c => U(c).Level > cap)) throw new Exception("Wild encounter exceeded the company level cap.");
+            if (wild.Any(c => U(c).Race == Race.RockSlugs) && wild.Length < 5) throw new Exception("An isolated Rock Slug was generated.");
+            tamers += sapients;
+            foreach (var animal in wild.Where(c => C(T("SpeciesPolicy"), "GetKind", U(c).Race).ToString() == "Animal"))
+            { wildAnimals++; if (U(animal).Level > 1) highLevelAnimals++; }
+        }
+        if (tamers == 0 || highLevelAnimals == 0) throw new Exception("Sampled wild encounters omitted tamers or leveled animals.");
+
+        foreach (bool boss in new[]{false,true})
+        {
+            object[] args = { state, 12, boss, null, 350.0 };
+            var force = ((IEnumerable)C(T("CompanyContracts"), "Generate", args)).Cast<object>().ToArray();
+            if (force.Length == 0 || force.Length > 8 || force.Any(c => U(c).Level > cap))
+                throw new Exception("Contract generation violated force size or enemy-level cap.");
+            if (force.Any(c => U(c).Race == Race.RockSlugs) && force.Length < 5) throw new Exception("A contract generated an isolated Rock Slug.");
+        }
+
+        foreach (Race race in new[] { Race.Avians, Race.Gnolls, Race.Lizards })
+        {
+            var draft = C(T("CompanyEconomy"), "Create", state, race, 0, true, 1, false, null);
+            C(T("CompanyEconomy"), "ChangeLeaderFocus", state, draft, 2);
+            var leader = U(draft);
+            if (leader.Items[5] != null || leader.Items[6] != null || !leader.InnateSpells.Contains(SpellTypes.PowerBolt) ||
+                leader.Items[7] == null || !new[] { "spell.valor", "spell.shield" }.Contains((string)G(leader.Items[7], "CompanyDefinitionId")))
+                throw new Exception("Magic leader focus did not give the correct two spells and empty weapon slots: " + race);
+            C(T("CompanyEconomy"), "ChangeLeaderFocus", state, draft, 1);
+            if (leader.Items[6] == null || leader.InnateSpells.Contains(SpellTypes.PowerBolt) || leader.Items[7] != null)
+                throw new Exception("Changing away from magic focus left the wrong equipment or innate spell: " + race);
+            C(T("CompanyEconomy"), "ChangeLeaderFocus", state, draft, 2);
+            if (leader.Items[5] != null || leader.Items[6] != null || !leader.InnateSpells.Contains(SpellTypes.PowerBolt) || leader.Items[7] == null)
+                throw new Exception("Changing back to magic focus did not restore the loadout: " + race);
+        }
+        S(state, "ElapsedDays", 14);
+        if ((int)C(T("CompanyContracts"), "EnemyLevelCap", state) != cap) throw new Exception("Day 15 level cap is incorrect.");
+        S(state, "ElapsedDays", 15);
+        if ((int)C(T("CompanyContracts"), "EnemyLevelCap", state) != cap + 1) throw new Exception("Day 16 level cap did not relax.");
+        S(state, "ElapsedDays", 0);
+        var novice = L(state, "Contracts").Cast<object>().First(c => (bool)G(c, "Introductory"));
+        int noviceReward = (int)G(novice, "Reward");
+        if (noviceReward != 240 || (int)C(T("CompanyContracts"), "ExpectedReward", state, novice, (double?)1, null) != 240 ||
+            (int)C(T("CompanyContracts"), "ExpectedReward", state, novice, (double?)100000, null) != 240)
+            throw new Exception("Novice payout is not fixed across company power levels.");
+        double standard = (double)G(T("CompanyContracts"), "StandardChallengeFraction") * (double)G(T("CompanyContracts"), "ContractChallengeScale");
+        if (Math.Abs((double)C(T("CompanyContracts"), "RewardMultiplier", standard * .8, 1.0) - .4096) > .0001 ||
+            Math.Abs((double)C(T("CompanyContracts"), "RewardMultiplier", standard * 1.25, 1.0) - 1.15) > .0001 ||
+            Math.Abs((double)C(T("CompanyContracts"), "RewardMultiplier", standard * 1.5, 1.0) - 1.30) > .0001)
+            throw new Exception("Contract reward multipliers differ from the approved curve.");
+        var leaderUnit = U(members[0]);
+        C(T("CompanyInjuries"), "Add", leaderUnit, Enum.Parse(T("CompanyBodyPart"), "Arm"), Enum.Parse(T("CompanyInjuryGrade"), "Bruised"));
+        S(state, "BattleEncounterGraceSteps", 8); S(state, "BattleEncounterGraceUntilDay", 2);
+        S(state, "TotalGoldEarned", 750); S(state, "GoldFromItemSales", 50);
+        var restored = Clone(state);
+        var restoredLeader = U(Members(restored)[0]);
+        if (L(restoredLeader, "Injuries").Count != 1 || (int)G(restored, "BattleEncounterGraceSteps") != 8 ||
+            (int)G(restored, "BattleEncounterGraceUntilDay") != 2)
+            throw new Exception("Leader injury or encounter grace did not survive saving.");
+        C(T("CompanyInjuries"), "Recover", restoredLeader, 5);
+        if (L(restoredLeader, "Injuries").Count != 0) throw new Exception("Leader injury did not heal without an old injury.");
+        var score = C(T("CompanyScoring"), "Calculate", restored, false);
+        if ((int)G(score, "GoldPoints") != 700) throw new Exception("Score did not exclude item resale gold.");
+        var spells = (IDictionary)G(T("SpellList"), "SpellDict");
+        if ((int)G(spells[SpellTypes.Mending], "ManaCost") < 16 || (int)G(C(T("CompanyEquipment"), "Find", "spell.mending"), "Cost") <= 90)
+            throw new Exception("Mending retained its former low mana cost or shop price.");
+
+        C(T("CompanyContracts"), "OfferMercyAfterLoss", state, 2, 4);
+        var mercy = L(state, "Contracts").Cast<object>().Where(c => (double)G(c, "MercyReduction") > 0).ToArray();
+        if (mercy.Length != 2) throw new Exception("A major loss did not create two mercy offers.");
+        double first = (double)C(T("CompanyContracts"), "OfferTarget", state, mercy[0], null);
+        int day = (int)G(state, "ElapsedDays"); S(state, "ElapsedDays", day + 7);
+        double middle = (double)C(T("CompanyContracts"), "OfferTarget", state, mercy[0], null);
+        S(state, "ElapsedDays", day + 14);
+        double end = (double)C(T("CompanyContracts"), "OfferTarget", state, mercy[0], null);
+        if (!(first < middle && middle < end)) throw new Exception("Mercy did not fade over 14 days.");
+        File.WriteAllLines(Path.Combine(report.directory, "campaign-followup-check.txt"), new[]{
+            "Recovery rates and daily complication chances checked.",
+            "Zero-HP survivor returns at 1 HP; accelerated training immediately grants XP.",
+            "Weapon purchase equips its recipient.",
+            "Wild encounter sample: " + wildAnimals + " animals, " + highLevelAnimals + " above level one, " + tamers + " beast tamers.",
+            "Normal and boss contract generation respect eight-unit and company-level caps.",
+            "Leader focus switching and day-15/day-16 enemy-level boundary checked.",
+            "Novice payouts, contract multipliers, leader injury persistence, encounter grace, gold score and Mending costs checked.",
+            "Two mercy offers appear after losses and fade across 14 days."});
+    }
+    static void VerifyTrainer()
+    {
+        var state = Fresh(30501, new[]{0,1,2}, 1, 1, true);
+        var members = Members(state); var unit = U(members[0]);
+        var inventory = L(state, "Inventory"); int gold = (int)G(state, "Gold");
+        C(T("CompanyEquipment"), "Learn", state, "ability.push", members[0], 8);
+        Item first = unit.Items[8];
+        if (first == null || (string)G(first, "CompanyDefinitionId") != "ability.push" || !inventory.Contains(first) || (int)G(state, "Gold") != gold - 60)
+            throw new Exception("Trainer purchase did not assign the ability and charge its price.");
+        C(T("CompanyEquipment"), "Learn", state, "ability.called-shot", members[0], 8);
+        if ((string)G(unit.Items[8], "CompanyDefinitionId") != "ability.called-shot" || inventory.Contains(first) || (int)G(state, "Gold") != gold - 120)
+            throw new Exception("Trainer replacement did not discard the previous ability.");
+        bool refusedRemoval = false, refusedShop = false;
+        try { C(T("CompanyEquipment"), "Equip", state, members[0], null, 8); } catch (TargetInvocationException) { refusedRemoval = true; }
+        try { C(T("CompanyEquipment"), "Buy", state, "ability.push"); } catch (TargetInvocationException) { refusedShop = true; }
+        if (!refusedRemoval || !refusedShop) throw new Exception("A spell could be removed or bought as spare inventory.");
+        var town = L(state,"Towns").Cast<object>().First(t => (int)G(t,"Tile") == (int)G(state,"Position"));
+        var stock = ((IEnumerable)C(T("CompanyEquipment"), "AvailableAtTown", state, town)).Cast<object>().ToArray();
+        var book = stock.First(d => G(d, "Slot").ToString() == "Spell1");
+        string bookId = (string)G(book, "Id"); int price = (int)G(book, "Cost");
+        C(T("CompanyEquipment"), "Learn", state, bookId, members[1], 8);
+        if ((string)G(U(members[1]).Items[8], "CompanyDefinitionId") != bookId || (int)G(state, "Gold") != gold - 120 - price)
+            throw new Exception("Trainer did not assign its stocked mage spell correctly.");
+        int savedReputation=(int)G(state,"Reputation"), savedPayday=(int)G(state,"NextPayday");
+        var distinctStocks=new HashSet<string>();
+        foreach(int reputation in new[]{0,10,25,50})
+        {
+            S(state,"Reputation",reputation);
+            for(int week=0;week<5;week++)
+            {
+                S(state,"NextPayday",savedPayday+week*7);
+                var offers=((IEnumerable)C(T("CompanyEquipment"),"AvailableAtTown",state,town)).Cast<object>().Where(d=>G(d,"Slot").ToString()=="Spell1").ToArray();
+                int maxTier=reputation>=50?4:reputation>=25?3:reputation>=10?2:1;
+                if(offers.Any(d=>(int)G(d,"SpellPowerTier")>maxTier || ((string)G(d,"Id")).StartsWith("ability.",StringComparison.Ordinal)))
+                    throw new Exception("Trainer mage stock ignored reputation or included a weapon ability.");
+                if(offers.GroupBy(d=>G(d,"SpellCategory").ToString()).Any(g=>g.Count()>2)) throw new Exception("Trainer offered too many spells in one category.");
+                var again=((IEnumerable)C(T("CompanyEquipment"),"AvailableAtTown",state,town)).Cast<object>().Where(d=>G(d,"Slot").ToString()=="Spell1").Select(d=>(string)G(d,"Id")).ToArray();
+                var ids=offers.Select(d=>(string)G(d,"Id")).ToArray();
+                if(!ids.SequenceEqual(again)) throw new Exception("Trainer stock changed before payday.");
+                distinctStocks.Add(string.Join(",",ids));
+            }
+        }
+        if(distinctStocks.Count<2) throw new Exception("Trainer stock did not vary across the sampled paydays.");
+        S(state,"Reputation",savedReputation); S(state,"NextPayday",savedPayday);
+        C(T("CompanyEconomy"), "Validate", state);
+        var copy = Clone(state); var loaded = Members(copy);
+        if ((string)G(U(loaded[0]).Items[8], "CompanyDefinitionId") != "ability.called-shot" || (string)G(U(loaded[1]).Items[8], "CompanyDefinitionId") != bookId)
+            throw new Exception("Learned spells did not survive a campaign save round trip.");
+        var uiState = Fresh(30502, new[]{0,1}, 1, 1, true); var uiMember = Members(uiState)[0];
+        C(view, "Install", uiState); var ui = G(view, "management"); C(ui, "Trainer", 0);
+        var page = (GameObject)G(ui, "Page");
+        Action<string> click = label =>
+        {
+            var button = page.GetComponentsInChildren<UnityEngine.UI.Button>(true).FirstOrDefault(b => b.gameObject.activeSelf && b.transform.parent.gameObject.activeSelf &&
+                b.GetComponentInChildren<UnityEngine.UI.Text>() != null && b.GetComponentInChildren<UnityEngine.UI.Text>().text == label);
+            if (button == null || !button.interactable) throw new Exception("Trainer control unavailable: " + label);
+            button.onClick.Invoke();
+        };
+        click("Archer Spells"); click("Learn 60"); click("Replace slot 2");
+        if (U(uiMember).Items[8] == null || (string)G(U(uiMember).Items[8], "CompanyDefinitionId") != "ability.called-shot")
+            throw new Exception("Trainer UI did not assign the selected ability.");
+        File.WriteAllLines(Path.Combine(report.directory, "trainer-check.txt"), new[]{"Purchase, immediate assignment and price verified.",
+            "Replacement discarded its previous ability; direct removal and merchant purchase were rejected.",
+            "Rotating reputation-gated mage stock, spell assignment, inventory consistency and campaign save round trip verified.",
+            "Trainer category, learn and slot buttons assigned Called Shot to a company member."});
+    }
     static void VerifyMageRecruit()
     {
         var buffs = new HashSet<string>();
@@ -862,13 +1323,52 @@ public static partial class CompanyBalanceAudit
     }
     static void SetReviewStat(Unit unit, Stat stat, int value)
     { unit.SetStatBase(stat, value); unit.Health = unit.MaxHealth; }
+    static void VerifyGroupBuffs(Actor_Unit[] actors, string folder)
+    {
+        var friends = actors.Where(a => a.Unit.Side == 0).ToArray();
+        var foes = actors.Where(a => a.Unit.Side == 1).ToArray();
+        var caster = friends.First(a => a.Unit.Race == Race.Lizards);
+        var near = friends.First(a => a != caster); var far = friends.First(a => a != caster && a != near);
+        foreach (var actor in actors) actor.SetPos(new Vec2i(12, 12));
+        caster.SetPos(new Vec2i(3, 3)); near.SetPos(new Vec2i(3, 4)); far.SetPos(new Vec2i(8, 8));
+        var lines = new List<string>();
+        foreach (var pair in new[] { new { Name = "MassValor", Effect = StatusEffectType.Valor },
+            new { Name = "MassShield", Effect = StatusEffectType.Shielded }, new { Name = "MassDeflect", Effect = StatusEffectType.Deflect } })
+        {
+            foreach (var actor in actors) L(actor.Unit, "StatusEffects").Clear();
+            caster.Movement = 3; C(caster.Unit, "RestoreManaPct", 1f);
+            var spell = G(T("SpellList"), pair.Name);
+            var method = T("Spell").GetMethod("TryCast", Flags, null, new[] { typeof(Actor_Unit), typeof(Actor_Unit) }, null);
+            if (!(bool)method.Invoke(spell, new object[] { caster, caster })) throw new Exception(pair.Name + " did not cast.");
+            if (C(caster.Unit, "GetStatusEffect", pair.Effect) == null || C(near.Unit, "GetStatusEffect", pair.Effect) == null ||
+                C(far.Unit, "GetStatusEffect", pair.Effect) != null || foes.Any(a => C(a.Unit, "GetStatusEffect", pair.Effect) != null))
+                throw new Exception(pair.Name + " affected the wrong units.");
+            lines.Add(pair.Name + ": caster and nearby ally affected; distant ally and enemies unaffected.");
+        }
+        foreach (var actor in actors) L(actor.Unit, "StatusEffects").Clear();
+        var attacker = foes.First(a => a.BestRanged != null); C(attacker, "UpdateBestWeapons");
+        int rangedBefore = (int)C(attacker, "PreviewWeaponDamageAgainstTarget", near, true, 1f, false);
+        int meleeBefore = (int)C(attacker, "PreviewWeaponDamageAgainstTarget", near, false, 1f, false);
+        caster.Movement = 3; C(caster.Unit, "RestoreManaPct", 1f); var deflect = G(T("SpellList"), "Deflect");
+        var cast = T("Spell").GetMethod("TryCast", Flags, null, new[] { typeof(Actor_Unit), typeof(Actor_Unit) }, null);
+        if (!(bool)cast.Invoke(deflect, new object[] { caster, near })) throw new Exception("Deflect did not cast.");
+        int rangedAfter = (int)C(attacker, "PreviewWeaponDamageAgainstTarget", near, true, 1f, false);
+        int meleeAfter = (int)C(attacker, "PreviewWeaponDamageAgainstTarget", near, false, 1f, false);
+        if (rangedAfter >= rangedBefore || meleeAfter != meleeBefore) throw new Exception("Deflect did not selectively reduce ranged weapon damage.");
+        lines.Add("Deflect: ranged preview " + rangedBefore + " -> " + rangedAfter + "; melee unchanged at " + meleeBefore + ".");
+        attacker.SetPos(new Vec2i(2, 3)); caster.Movement = 3; int mana = caster.Unit.Mana;
+        if ((bool)cast.Invoke(deflect, new object[] { caster, near }) || caster.Unit.Mana != mana) throw new Exception("An adjacent enemy failed to block casting.");
+        lines.Add("Adjacent enemy blocked casting without spending mana.");
+        File.WriteAllLines(Path.Combine(folder, "buff-check.txt"), lines.ToArray());
+    }
+
     static void VerifySummonLimit(Actor_Unit[] actors, object mode, object session, object state, string folder)
     {
         var team = actors.Where(a => a.Unit.Side == 0).Take(2).ToArray();
         var enemy = actors.First(a => a.Unit.Side == 1);
         if (team.Length != 2) throw new Exception("Summon test needs two allied actors.");
         var summon = G(T("SpellList"), "Summon");
-        if ((int)G(summon, "ManaCost") != 32 || (int)G(summon, "Tier") != 3)
+        if ((int)G(summon, "ManaCost") != 48 || (int)G(summon, "Tier") != 3)
             throw new Exception("Summon cost or shop tier is incorrect.");
         foreach (var actor in team.Concat(new[] { enemy })) { S(actor.Unit, "Mana", 1000); actor.Movement = 3; }
         int initial = L(mode, "units").Count, mana = team[0].Unit.Mana;
@@ -878,8 +1378,11 @@ public static partial class CompanyBalanceAudit
         foreach (var actor in team)
         {
             var open = SummonTestTile(actor); int before = actor.Unit.Mana;
-            if (!(bool)C(summon, "TryCast", actor, open) || actor.Unit.Mana != before - 32)
-                throw new Exception("An eligible summon did not spend 32 mana.");
+            if (!(bool)C(summon, "TryCast", actor, open) || actor.Unit.Mana != before - 48)
+                throw new Exception("An eligible summon did not spend 48 mana.");
+            var created = L(mode, "units").Cast<Actor_Unit>().Last();
+            if (created.Unit.Type != UnitType.Summon || created.Unit.Health != created.Unit.MaxHealth || created.Unit.Level < 1 || created.Unit.Level > actor.Unit.Level + 5)
+                throw new Exception("Summoned animal has an invalid level or starting health.");
         }
         if (L(mode, "units").Count != initial + 2 || (bool)C(mode, "CanSummon", team[0]) || !(bool)C(mode, "CanSummon", enemy))
             throw new Exception("Summon allowance was not shared by allies and independent for enemies.");
@@ -902,7 +1405,7 @@ public static partial class CompanyBalanceAudit
         S(tactical, "summonCasts", null); C(mode, "Import", tactical);
         if (!(bool)C(mode, "CanSummon", restored.First(a => a.Unit.Side == 0)))
             throw new Exception("A legacy save without summon counts was not accepted.");
-        File.WriteAllText(Path.Combine(folder, "summon-check.txt"), "Two allied casts shared; invalid and third attempts free; opponent independent; save/import and legacy fallback passed; mana 32, tier 3.");
+        File.WriteAllText(Path.Combine(folder, "summon-check.txt"), "Summoned animals start at full health within their allowed level range; two allied casts shared; invalid and third attempts free; opponent independent; save/import and legacy fallback passed; mana 48, tier 3.");
     }
     static Vec2i SummonTestTile(Actor_Unit actor)
     {
@@ -920,7 +1423,7 @@ public static partial class CompanyBalanceAudit
         var state = Fresh(6101, new[] { 0, 1, 2 }, 1, 1, false);
         var merc = Members(state).First(c => Id(c) != (string)G(state, "LeaderId"));
         var unit = U(merc); int level = unit.Level;
-        int threshold = unit.GetExperienceRequiredForLevel(level);
+        float threshold = unit.GetExperienceRequiredForLevel(level);
         unit.SetExp(threshold - 1);
         int before = (int)C(T("CompanyEconomy"), "Wage", state, merc);
         unit.SetExp(threshold);
@@ -1067,6 +1570,243 @@ public static partial class CompanyBalanceAudit
         double chance = (bool)G(spell, "Resistable") ? (float)C(target, "GetMagicChance", attacker, spell, 0f, Stat.Intelligence) : 1;
         return Math.Max(1, scaled) * chance;
     }
+    static void VerifyWeaponMechanics(Actor_Unit[] actors, object mode, object session, object state, string folder)
+    {
+        var attacker = actors.First(a => a.Unit.Side == 0 && a.Unit.Race == Race.Gnolls);
+        var archer = actors.First(a => a.Unit.Side == 0 && a.Unit.Race == Race.Avians);
+        var target = actors.First(a => a.Unit.Side == 1 && a.Unit.Race == Race.Gnolls);
+        foreach (var actor in actors) actor.SetPos(new Vec2i(15,15));
+        int x0 = -1, y0 = -1;
+        for (int x=3; x<12 && x0<0; x++) for(int y=3; y<12 && x0<0; y++)
+            if ((bool)C(T("TacticalUtilities"),"OpenTile",x,y,attacker) && (bool)C(T("TacticalUtilities"),"OpenTile",x+1,y,attacker) &&
+                (bool)C(T("TacticalUtilities"),"OpenTile",x+2,y,attacker) && (bool)C(T("TacticalUtilities"),"OpenTile",x+3,y,attacker)) { x0=x; y0=y; }
+        if(x0<0) throw new Exception("No open tiles for weapon-ability fixture.");
+        for(int slot=0;slot<4;slot++) target.Unit.SetItem(null,slot);
+        target.Unit.SetStatBase(Stat.Strength,200); target.Unit.SetStatBase(Stat.Agility,100);
+        attacker.SetPos(new Vec2i(x0,y0)); target.SetPos(new Vec2i(x0+1,y0));
+        int originalInt = attacker.Unit.GetStatBase(Stat.Intelligence);
+        attacker.Unit.SetStatBase(Stat.Intelligence,1);
+        float meleeAim = target.GetAttackChance(attacker,false,true);
+        double meleeDamage = (double)C(attacker,"WeaponDamagePrecise",target,false,1f,false,false);
+        float lowIntCrit = attacker.CritCheck(attacker,target);
+        attacker.Unit.SetStatBase(Stat.Intelligence,100);
+        if(Math.Abs(target.GetAttackChance(attacker,false,true)-meleeAim)>.0001f || Math.Abs((double)C(attacker,"WeaponDamagePrecise",target,false,1f,false,false)-meleeDamage)>.0001)
+            throw new Exception("Ordinary melee accuracy or base damage changed with attacker INT.");
+        if(attacker.CritCheck(attacker,target)<=lowIntCrit) throw new Exception("Physical critical chance did not retain its INT rule.");
+        attacker.Unit.SetStatBase(Stat.Intelligence,originalInt);
+        var push=((IDictionary)G(T("SpellList"),"SpellDict"))[SpellTypes.Push];
+        var called=((IDictionary)G(T("SpellList"),"SpellDict"))[SpellTypes.CalledShot];
+        var cast=T("Spell").GetMethod("TryCast",Flags,null,new[]{typeof(Actor_Unit),typeof(Actor_Unit)},null);
+        var events=L(G(mode,"Log"),"events"); var outcomes=new HashSet<string>();
+        int sampled=0, hitSeed=0;
+        for(int seed=1;seed<=700 && outcomes.Count<4;seed++)
+        {
+            target.SetPos(new Vec2i(x0+1,y0)); target.Unit.Health=target.Unit.MaxHealth; target.Unit.SetBarrier(0);
+            S(target.Unit,"DamageRemainderMillionths",0); L(target.Unit,"StatusEffects").Clear();
+            attacker.Movement=3; S(attacker,"MovedThisTurn",false); S(attacker,"WeaponAttackThisTurn",false);
+            S(attacker.Unit,"PushCooldown",0); S(attacker.Unit,"Mana",1000); int mana=attacker.Unit.Mana;
+            State.Rand=new Rand(seed); int before=events.Count;
+            if(!(bool)cast.Invoke(push,new object[]{attacker,target})) throw new Exception("Push could not be cast in its valid fixture.");
+            if ((bool)G(G(mode,"Opportunities"),"Busy") || events.Cast<object>().Skip(before).Any(e => (bool)G(e,"Opportunity")))
+                throw new Exception("Push triggered an opportunity attack.");
+            if(attacker.Unit.Mana != mana-12 || (int)G(attacker.Unit,"PushCooldown") != 3) throw new Exception("Push did not consume 12 mana and enter cooldown.");
+            var hit=events.Cast<object>().Skip(before).LastOrDefault(e=>ReferenceEquals(G(e,"Unit"),attacker.Unit) && ReferenceEquals(G(e,"Target"),target.Unit) && (G(e,"Type").ToString()=="Hit" || G(e,"Type").ToString()=="Miss"));
+            if(hit==null) throw new Exception("Push did not produce a weapon result.");
+            string result=G(hit,"Type").ToString()=="Miss" ? "miss" : (string)G(hit,"WeaponResult") ?? "hit";
+            if (result == "hit") hitSeed = seed;
+            bool moved=target.Position.x!=x0+1 || target.Position.y!=y0;
+            if(moved != (result=="hit" || result=="critical")) throw new Exception("Push displacement did not match the hit result: "+result);
+            int dealt=target.Unit.MaxHealth-target.Unit.Health;
+            target.SetPos(new Vec2i(x0+1,y0)); target.Unit.Health=target.Unit.MaxHealth; target.Unit.SetBarrier(0);
+            S(target.Unit,"DamageRemainderMillionths",0); L(target.Unit,"StatusEffects").Clear();
+            attacker.Movement=3; S(attacker,"MovedThisTurn",false); S(attacker,"WeaponAttackThisTurn",false); S(attacker.Unit,"Mana",mana-12);
+            State.Rand=new Rand(seed); attacker.Attack(target,false);
+            int ordinary=target.Unit.MaxHealth-target.Unit.Health;
+            if(result=="hit" || result=="critical")
+            { if(Math.Abs(dealt - ordinary*.75) > 2) throw new Exception("Push normal/critical damage was not approximately 75% of the matching attack."); }
+            else if(Math.Abs(dealt-ordinary)>1) throw new Exception("Push changed graze or miss damage.");
+            outcomes.Add(result); sampled++;
+        }
+        if(!new[]{"hit","critical","graze","miss"}.All(outcomes.Contains)) throw new Exception("Could not sample all Push result types: "+string.Join(",",outcomes.ToArray()));
+        var blocker=actors.First(a=>a!=attacker && a!=target && a!=archer);
+        blocker.SetPos(new Vec2i(x0+2,y0)); target.SetPos(new Vec2i(x0+1,y0)); target.Unit.Health=target.Unit.MaxHealth;
+        attacker.Movement=3; S(attacker,"MovedThisTurn",false); S(attacker,"WeaponAttackThisTurn",false); S(attacker.Unit,"PushCooldown",0); S(attacker.Unit,"Mana",1000);
+        State.Rand=new Rand(hitSeed);
+        if(!(bool)cast.Invoke(push,new object[]{attacker,target}) || target.Position.x!=x0+1 || target.Position.y!=y0)
+            throw new Exception("Push displaced a target into a blocked tile.");
+        blocker.SetPos(new Vec2i(15,15)); target.SetPos(new Vec2i(x0+1,y0)); target.Unit.Health=1; target.Unit.SetBarrier(0);
+        attacker.Movement=3; S(attacker,"MovedThisTurn",false); S(attacker,"WeaponAttackThisTurn",false); S(attacker.Unit,"PushCooldown",0); S(attacker.Unit,"Mana",1000);
+        State.Rand=new Rand(hitSeed);
+        bool downingCast = (bool)cast.Invoke(push,new object[]{attacker,target});
+        if(!downingCast || !(bool)G(target.Unit,"Downed") || target.Movement != 0 || target.Position.x!=x0+2)
+        {
+            var dest=new Vec2i(x0+2,y0); bool open=(bool)C(T("TacticalUtilities"),"OpenTile",dest,target);
+            bool busy=(bool)G(G(mode,"Opportunities"),"Busy"); target.Movement=3; S(target,"MovedThisTurn",false);
+            bool direct=(bool)C(target,"ForcePushTo",dest,G(mode,"tiles"),0f);
+            throw new Exception("Downing Push diagnostic: cast=" + downingCast + " down=" + G(target.Unit,"Downed") + " hp=" + target.Unit.Health + " position=" + target.Position.x + "," + target.Position.y + " expected=" + (x0+2) + "," + y0 + " open="+open+" busy="+busy+" direct="+direct+" last=" + string.Join("/",events.Cast<object>().Skip(Math.Max(0,events.Count-3)).Select(e=>G(e,"Type")+":"+G(e,"WeaponResult")).ToArray()));
+        }
+        S(target.Unit,"Downed",false); target.Unit.Health=target.Unit.MaxHealth;
+        var ai=G(mode,"currentAI"); var protect=typeof(TacticalAI).GetMethod("PushProtectsAlly",Flags);
+        attacker.SetPos(new Vec2i(x0,y0)); target.SetPos(new Vec2i(x0+1,y0)); archer.SetPos(new Vec2i(x0,y0-1));
+        if(!(bool)protect.Invoke(ai,new object[]{attacker,target})) throw new Exception("AI did not recognize a Push that frees an archer.");
+        blocker.SetPos(new Vec2i(x0+2,y0));
+        if((bool)protect.Invoke(ai,new object[]{attacker,target})) throw new Exception("AI accepted a blocked protective Push.");
+        blocker.SetPos(new Vec2i(15,15)); archer.SetPos(new Vec2i(x0+1,y0-1));
+        if((bool)protect.Invoke(ai,new object[]{attacker,target})) throw new Exception("AI accepted a Push that leaves the ally adjacent.");
+        archer.SetPos(new Vec2i(x0,y0)); target.SetPos(new Vec2i(x0+3,y0)); attacker.SetPos(new Vec2i(15,15));
+        archer.UpdateBestWeapons(); archer.Movement=3; S(archer.Unit,"Mana",1000); S(archer.Unit,"CalledShotCooldown",0);
+        int archerInt=archer.Unit.GetStatBase(Stat.Intelligence); archer.Unit.SetStatBase(Stat.Intelligence,1);
+        float rangedAim=target.GetAttackChance(archer,true,true); double rangedDamage=(double)C(archer,"WeaponDamagePrecise",target,true,1f,false,false);
+        archer.Unit.SetStatBase(Stat.Intelligence,100);
+        if(Math.Abs(target.GetAttackChance(archer,true,true)-rangedAim)>.0001f || Math.Abs((double)C(archer,"WeaponDamagePrecise",target,true,1f,false,false)-rangedDamage)>.0001)
+            throw new Exception("Ordinary ranged accuracy or base damage changed with attacker INT.");
+        archer.Unit.SetStatBase(Stat.Intelligence,archerInt);
+        float ordinaryChance=target.GetAttackChance(archer,true,true); float calledChance=(float)C(called,"HitChance",archer,target);
+        if(Math.Abs(calledChance-Math.Min(1f,ordinaryChance+.2f))>.0001f) throw new Exception("Called Shot did not add 20 percentage points to final odds.");
+        int beforeMana=archer.Unit.Mana;
+        if(!(bool)cast.Invoke(called,new object[]{archer,target}) || archer.Unit.Mana != beforeMana-12 || (int)G(archer.Unit,"CalledShotCooldown")!=3)
+            throw new Exception("Called Shot did not spend 12 mana or enter cooldown.");
+        archer.Movement=3; int during=archer.Unit.Mana;
+        if((bool)cast.Invoke(called,new object[]{archer,target}) || archer.Unit.Mana!=during) throw new Exception("Called Shot bypassed its cooldown.");
+        var calledBook=(Item)C(T("CompanyEquipment"),"Create","ability.called-shot");
+        var oldBook=archer.Unit.Items[8]; if(oldBook!=null) L(state,"Inventory").Remove(oldBook);
+        L(state,"Inventory").Add(calledBook); archer.Unit.SetItem(calledBook,8); archer.UpdateBestWeapons();
+        var useRanged=typeof(TacticalAI).GetMethod("UseRangedAttack",Flags);
+        archer.Unit.SetStatBase(Stat.Agility,200); target.Unit.SetStatBase(Stat.Agility,1);
+        archer.Movement=3; S(archer,"MovedThisTurn",false); S(archer,"WeaponAttackThisTurn",false); S(archer.Unit,"CalledShotCooldown",0); S(archer.Unit,"Mana",1000);
+        if(target.GetAttackChance(archer,true,true)<=.85f) throw new Exception("High-accuracy AI test did not reach its threshold.");
+        int highMana=archer.Unit.Mana; useRanged.Invoke(ai,new object[]{archer,target});
+        if(archer.Unit.Mana!=highMana || (int)G(archer.Unit,"CalledShotCooldown")!=0) throw new Exception("AI used Called Shot above 85% accuracy.");
+        archer.Unit.SetStatBase(Stat.Agility,6); target.Unit.SetStatBase(Stat.Agility,100);
+        archer.Movement=3; S(archer,"MovedThisTurn",false); S(archer,"WeaponAttackThisTurn",false); S(archer.Unit,"CalledShotCooldown",0); S(archer.Unit,"Mana",1000);
+        if(target.GetAttackChance(archer,true,true)>.85f) throw new Exception("Low-accuracy AI test did not reach its threshold.");
+        int lowMana=archer.Unit.Mana; useRanged.Invoke(ai,new object[]{archer,target});
+        if(archer.Unit.Mana!=lowMana-12 || (int)G(archer.Unit,"CalledShotCooldown")!=3) throw new Exception("AI did not use an available Called Shot at or below 85% accuracy.");
+        for(int i=2;i>=0;i--)
+        {
+            archer.NewTurn();
+            if((int)G(archer.Unit,"CalledShotCooldown")!=i) throw new Exception("Called Shot cooldown did not advance once per turn.");
+        }
+        archer.Movement=3; S(archer.Unit,"Mana",11);
+        if((bool)cast.Invoke(called,new object[]{archer,target}) || archer.Unit.Mana!=11) throw new Exception("Called Shot spent unavailable mana.");
+        S(archer.Unit,"Mana",1000); target.SetPos(new Vec2i(x0+1,y0));
+        int adjacentMana=archer.Unit.Mana;
+        if((bool)cast.Invoke(called,new object[]{archer,target}) || archer.Unit.Mana!=adjacentMana) throw new Exception("Called Shot worked while an enemy was adjacent.");
+        target.SetPos(new Vec2i(x0+3,y0));
+        S(attacker.Unit,"PushCooldown",3);
+        for(int i=2;i>=0;i--)
+        {
+            attacker.NewTurn();
+            if((int)G(attacker.Unit,"PushCooldown")!=i) throw new Exception("Push cooldown did not advance once per turn.");
+        }
+        S(archer.Unit,"CalledShotCooldown",3);
+        S(attacker.Unit,"PushCooldown",3); C(session,"Capture"); var copy=Clone(C(T("CompanySnapshot"),"Take",state));
+        C(T("CompanyBattleSnapshot"),"RequirePreserved",state,copy);
+        var loaded=L(G(G(copy,"Battle"),"Tactical"),"units").Cast<Actor_Unit>().ToArray();
+        if((int)G(loaded[Array.IndexOf(actors,attacker)].Unit,"PushCooldown")!=3 || (int)G(loaded[Array.IndexOf(actors,archer)].Unit,"CalledShotCooldown")!=3)
+            throw new Exception("Weapon ability cooldowns did not survive battle save/load.");
+        File.WriteAllLines(Path.Combine(folder,"weapon-mechanics-check.txt"),new[]{"Push tested over "+sampled+" seeded outcomes: "+string.Join(", ",outcomes.ToArray()),
+            "Normal and critical Push damage, graze/miss damage, blocked and downing-hit displacement compared with matched ordinary attacks.",
+            "AI protective Push checks, Called Shot thresholds, 12-mana cost, cooldown and battle-save persistence verified.",
+            "Ordinary melee/ranged base accuracy and damage remained independent of attacker INT; physical critical chance retained INT scaling."});
+    }
+    static void VerifyCarrierReactions(Actor_Unit[] actors, object mode, object session, object state, string folder)
+    {
+        var friends = actors.Where(a => a.Unit.Side == 0).ToArray();
+        var enemies = actors.Where(a => a.Unit.Side == 1).ToArray();
+        if (friends.Length < 1 || enemies.Length < 4) throw new Exception("Carrier fixture needs one company unit and four enemies.");
+        var carrier = friends.First(a => a.Unit.Predator);
+        var prey = enemies[0]; var first = enemies[1]; var second = enemies[2]; var nextPrey = enemies[3];
+        foreach (var actor in actors) actor.SetPos(new Vec2i(1, 1));
+        carrier.SetPos(new Vec2i(8, 8)); prey.SetPos(new Vec2i(7, 8));
+        first.SetPos(new Vec2i(8, 9)); second.SetPos(new Vec2i(9, 8)); nextPrey.SetPos(new Vec2i(13, 13));
+        carrier.Unit.Health = carrier.Unit.MaxHealth; carrier.Unit.SetBarrier(9999); carrier.Movement = 3;
+        S(carrier, "OpportunityAttacksSinceSwallow", 4);
+        C(carrier.PredatorComponent, "ForceConsume", prey, PreyLocation.stomach);
+        if ((int)G(carrier, "OpportunityAttacksSinceSwallow") != 0) throw new Exception("Swallow did not reset reaction history.");
+
+        var ai = G(mode, "currentAI");
+        var protect = typeof(TacticalAI).GetMethod("TryProtectOwnPrey", Flags);
+        var pathField = typeof(TacticalAI).GetField("path", Flags);
+        if (!(bool)protect.Invoke(ai, new object[]{carrier}) || pathField.GetValue(ai) == null)
+            throw new Exception("Carrier did not plan its initial breakaway.");
+        var planned = pathField.GetValue(ai);
+        var path = (IList)G(planned, "Path");
+        if (!(bool)G(planned, "CarrierRetreat") || !(bool)C(T("OpportunityAttacks"), "RouteHasReaction", carrier, path))
+            throw new Exception("Initial retreat did not accept the adjacent reactions.");
+        var step = path[0]; var destination = new Vec2i((int)G(step, "X"), (int)G(step, "Y"));
+        var reactions = G(mode, "Opportunities");
+        if (!(bool)C(reactions, "Begin", carrier, destination)) throw new Exception("The initial movement did not queue reactions.");
+        C(reactions, "Advance", 0f);
+        if ((int)G(carrier, "OpportunityAttacksSinceSwallow") != 2) throw new Exception("Both initial opportunity attacks were not counted.");
+        if (!(bool)C(carrier, "MoveTo", destination, G(mode, "tiles"), 0f, false)) throw new Exception("Initial breakaway did not complete after reactions.");
+
+        C(session, "Capture"); var clone = Clone(C(T("CompanySnapshot"), "Take", state));
+        C(T("CompanyBattleSnapshot"), "RequirePreserved", state, clone);
+        var savedActors = L(G(G(clone, "Battle"), "Tactical"), "units").Cast<Actor_Unit>().ToArray();
+        int actorIndex = Array.IndexOf(actors, carrier);
+        if ((int)G(savedActors[actorIndex], "OpportunityAttacksSinceSwallow") != 2) throw new Exception("Reaction count was lost in the battle save.");
+
+        first.SetPos(new Vec2i(carrier.Position.x, carrier.Position.y + 1));
+        second.SetPos(new Vec2i(13, 12)); carrier.Movement = 3;
+        pathField.SetValue(ai, null);
+        if (!(bool)protect.Invoke(ai, new object[]{carrier})) throw new Exception("Carrier did not handle a subsequent turn.");
+        var later = pathField.GetValue(ai);
+        if (later != null && (bool)C(T("OpportunityAttacks"), "RouteHasReaction", carrier, G(later, "Path")))
+            throw new Exception("Carrier planned a second opportunity attack.");
+        foreach (var actor in actors) actor.SetPos(new Vec2i(15, 15));
+        int safeX = -1, safeY = -1;
+        for (int x = 4; x < 12 && safeX < 0; x++) for (int y = 4; y < 12 && safeX < 0; y++)
+            if ((bool)C(T("TacticalUtilities"), "OpenTile", x, y, carrier) && (bool)C(T("TacticalUtilities"), "OpenTile", x - 1, y, carrier) &&
+                (bool)C(T("TacticalUtilities"), "OpenTile", x + 3, y, carrier)) { safeX = x; safeY = y; }
+        if (safeX < 0) throw new Exception("No open tiles for the safe-retreat fixture.");
+        carrier.SetPos(new Vec2i(safeX, safeY)); first.SetPos(new Vec2i(safeX + 3, safeY));
+        carrier.Movement = 3; S(carrier, "OpportunityAttacksSinceSwallow", 2); pathField.SetValue(ai, null);
+        if (!(bool)protect.Invoke(ai, new object[]{carrier})) throw new Exception("Carrier did not consider a safe retreat.");
+        var safeRetreat = pathField.GetValue(ai);
+        if (safeRetreat == null || (bool)C(T("OpportunityAttacks"), "RouteHasReaction", carrier, G(safeRetreat, "Path")))
+        {
+            var pressure = typeof(TacticalAI).GetMethod("NearbyEnemyPressure", Flags);
+            var points = new[] { new Vec2i(safeX - 1,safeY), new Vec2i(safeX,safeY - 1), new Vec2i(safeX,safeY + 1) };
+            var lines = new List<string> { "actor=" + DecisionState(ai, actors), "pressure=" + pressure.Invoke(ai, new object[]{carrier, carrier.Position}) };
+            foreach (var point in points)
+            {
+                var route = C(T("TacticalPathfinder"), "GetPath", carrier.Position, point, 0, carrier, 3, false, true) as IList;
+                lines.Add(point.x + "," + point.y + " open=" + C(T("TacticalUtilities"), "OpenTile", point, carrier) + " pressure=" + pressure.Invoke(ai, new object[]{carrier,point}) + " path=" + (route == null ? "null" : route.Count.ToString()));
+            }
+            File.WriteAllLines(Path.Combine(folder, "safe-retreat-diagnostics.txt"), lines.ToArray());
+            throw new Exception("Carrier failed to take an available reaction-free retreat.");
+        }
+        S(carrier, "OpportunityAttacksSinceSwallow", 2);
+        C(carrier.PredatorComponent, "ForceConsume", nextPrey, PreyLocation.stomach);
+        if ((int)G(carrier, "OpportunityAttacksSinceSwallow") != 0) throw new Exception("Another swallow did not reset reaction history.");
+        C(carrier.PredatorComponent, "FreeUnit", prey, false);
+        foreach (var actor in actors) if (actor != carrier && actor != prey && actor != first) actor.SetPos(new Vec2i(1, 1));
+        carrier.SetPos(new Vec2i(1, 1)); prey.SetPos(new Vec2i(1, 1)); first.SetPos(new Vec2i(1, 1));
+        int ox = -1, oy = -1;
+        for (int x = 3; x < 12 && ox < 0; x++) for (int y = 3; y < 12 && ox < 0; y++)
+            if ((bool)C(T("TacticalUtilities"), "OpenTile", x, y, carrier) && (bool)C(T("TacticalUtilities"), "OpenTile", x + 1, y, carrier) &&
+                (bool)C(T("TacticalUtilities"), "OpenTile", x + 2, y, carrier) && (bool)C(T("TacticalUtilities"), "OpenTile", x, y + 1, carrier)) { ox = x; oy = y; }
+        if (ox < 0) throw new Exception("No open tiles for pursuit fixture.");
+        carrier.SetPos(new Vec2i(ox, oy)); prey.SetPos(new Vec2i(ox, oy + 1)); first.SetPos(new Vec2i(ox + 2, oy));
+        carrier.Unit.SetStatBase(Stat.Strength, 200); carrier.Unit.Health = carrier.Unit.MaxHealth;
+        carrier.Unit.SetBarrier(0); carrier.Movement = 3;
+        var charge = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(T("PathNode")));
+        charge.Add(Activator.CreateInstance(T("PathNode"), new object[]{ox + 1, oy}));
+        if (!(bool)C(T("OpportunityAttacks"), "CanAffordCharge", carrier, first, charge))
+            throw new Exception("A high-payoff, affordable threatened charge was rejected.");
+        carrier.Unit.Health = 1;
+        if ((bool)C(T("OpportunityAttacks"), "CanAffordCharge", carrier, first, charge))
+            throw new Exception("A dangerous threatened charge was accepted at critical HP.");
+        prey.SetPos(new Vec2i(12, 12));
+        if (!(bool)C(T("OpportunityAttacks"), "CanAffordCharge", carrier, first, charge))
+            throw new Exception("An unthreatened charge was rejected at critical HP.");
+        File.WriteAllLines(Path.Combine(folder, "carrier-check.txt"), new[]{
+            "Carrier planned initial threatened breakaway; two reactions counted; movement completed.",
+            "Battle snapshot round trip preserved the count; later retreat avoided further reactions and retained safe escape routes.",
+            "A subsequent successful swallow reset the count.",
+            "Pursuit allowed an affordable high-payoff reaction, rejected it at critical HP, and allowed a safe route." });
+    }
     static void Kit(object state,object c,int role,int tier,bool light)
     {
         string[] keys={"helmet","torso","legs","arms"};
@@ -1078,6 +1818,19 @@ public static partial class CompanyBalanceAudit
             string id=tier==1?light?(slot==2?"armor.legs":"armor."+keys[slot]+".light.1"):(slot==2?"armor.legs.heavy.1":"armor."+keys[slot]):"armor."+keys[slot]+(light?".light.":".heavy.")+tier;
             EquipBuy(state,c,id,slot);
         }
+        // A sponsored challenge should not leave level-10 mages with recruit books.
+        // Their two slots exercise existing summoning and movement-control options.
+        if (role == 2 && tier >= 2 && Environment.GetCommandLineArgs().Contains("-balanceHardStudy"))
+        {
+            foreach (var entry in new[] { new { Id = "spell.summon", Slot = 7 }, new { Id = "spell.bolas", Slot = 8 } })
+            {
+                var definition = C(T("CompanyEquipment"), "Find", entry.Id);
+                var item = (Item)C(T("CompanyEquipment"), "Create", entry.Id);
+                L(state, "Inventory").Add(item);
+                S(state, "Gold", (int)G(state, "Gold") - (int)G(definition, "Cost"));
+                C(T("CompanyEquipment"), "Equip", state, c, item, entry.Slot);
+            }
+        }
     }
     static void EquipBuy(object state,object c,string id,int slot)
     {
@@ -1088,6 +1841,26 @@ public static partial class CompanyBalanceAudit
     {
         bool sponsored=scenario.level>1 || scenario.leaderLevel>1 || scenario.gear>0 || scenario.roles.Length>3;
         var state=Fresh(seed,scenario.roles,scenario.level,scenario.leaderLevel,sponsored);var company=Members(state);
+        if (scenario.wolfDuel)
+        {
+            foreach (var member in company)
+            {
+                var wolf = U(C(T("CompanyContracts"), "AnimalEnemyAtLevel", state, Race.FeralWolves, scenario.level));
+                wolf.Side = 0; wolf.FixedSide = 0;
+                S(member, "Unit", wolf);
+                foreach (var item in wolf.Items.Where(item => item != null)) L(state, "Inventory").Add(item);
+            }
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceAnimalDuels") || Environment.GetCommandLineArgs().Contains("-balanceAnimalDuelsAdvanced"))
+        {
+            var ordinary = C(T("CompanyContracts"), "SapientEnemyAtLevel", state, Race.Gnolls, 0, scenario.level);
+            var warrior = U(ordinary); warrior.Side = 0; warrior.FixedSide = 0;
+            for (int slot = 0; slot < warrior.Items.Length; slot++) warrior.SetItem(null, slot);
+            warrior.SetItem((Item)C(T("CompanyEquipment"), "Create", "weapon.mace"), 5);
+            warrior.UpdateSpells(); warrior.Health = warrior.MaxHealth;
+            S(company[0], "Unit", warrior);
+            foreach (var item in warrior.Items.Where(item => item != null)) L(state, "Inventory").Add(item);
+        }
         if (scenario.spellReview != null)
             foreach (var member in company)
             {
@@ -1125,6 +1898,19 @@ public static partial class CompanyBalanceAudit
                     U(company[i]).SetItem(item, 8); U(company[i]).UpdateSpells();
                 }
         }
+        if ((Environment.GetCommandLineArgs().Contains("-balanceSummonVariety") || Environment.GetCommandLineArgs().Contains("-balanceAnimalRolesStudy")) &&
+            !Environment.GetCommandLineArgs().Contains("-balanceNoUltimateBooks"))
+            for (int i = 0; i < company.Length; i++)
+                if (scenario.roles[i] == 2)
+                {
+                    string[] books = { "spell.summon", "spell.massvalor" };
+                    for (int slot = 0; slot < books.Length; slot++)
+                    {
+                        var item = (Item)C(T("CompanyEquipment"), "Create", books[slot]);
+                        L(state, "Inventory").Add(item); U(company[i]).SetItem(item, 7 + slot);
+                    }
+                    U(company[i]).UpdateSpells();
+                }
         S(state,"Reputation",0);
         if (Environment.GetCommandLineArgs().Contains("-balanceMatchPower"))
         {
@@ -1184,11 +1970,29 @@ public static partial class CompanyBalanceAudit
         else
         {
             object[] enemies;
-            if (scenario.fixedEnemyRaces != null)
+            if (Environment.GetCommandLineArgs().Contains("-balanceMirror"))
+            {
+                enemies = company.Select(member =>
+                {
+                    var clone = SerializationUtility.DeserializeValue<object>(SerializationUtility.SerializeValue(member, DataFormat.Binary), DataFormat.Binary);
+                    S(clone, "Id", Guid.NewGuid().ToString("N"));
+                    S(clone, "Employment", Enum.Parse(T("CompanyEmployment"), "Unavailable"));
+                    foreach (var item in U(clone).Items.Where(item => item != null))
+                        S(item, "CompanyInstanceId", Guid.NewGuid().ToString("N"));
+                    C(U(clone), "BindCompanyItems", G(T("CompanyEquipment"), "Repository"));
+                    U(clone).SetName("Rival " + U(clone).Name); U(clone).Side = 1; U(clone).FixedSide = 1;
+                    return clone;
+                }).ToArray();
+            }
+            else if (scenario.fixedEnemyRaces != null)
             {
                 var enemyState = C(T("CompanyCampaign"), "Generate", seed + 7000, false);
-                var races = new[] { Race.Gnolls, Race.Avians, Race.Lizards, Race.SpitterSlugs };
-                enemies = scenario.fixedEnemyRaces.Select(r => C(T("CompanyContracts"), "Enemy", enemyState, races[r], scenario.fixedEnemyRating)).ToArray();
+                var races = new[] { Race.Gnolls, Race.Avians, Race.Lizards, Race.SpitterSlugs, Race.SpringSlugs, Race.RockSlugs, Race.CoralSlugs, Race.FeralWolves, Race.Mantis };
+                enemies = scenario.fixedEnemyRaces.Select(r => (Environment.GetCommandLineArgs().Contains("-balanceMantisStudy") || Environment.GetCommandLineArgs().Contains("-balanceAnimalDuels") || Environment.GetCommandLineArgs().Contains("-balanceAnimalDuelsAdvanced")) ?
+                    C(T("CompanyContracts"), "AnimalEnemyAtLevel", enemyState, races[r], scenario.fixedEnemyRating) :
+                    Environment.GetCommandLineArgs().Contains("-balanceAnimalRolesStudy") &&
+                    r >= 3 ? C(T("CompanyContracts"), "AnimalEnemyAtLevel", enemyState, races[r], scenario.fixedEnemyRating - 1) :
+                    C(T("CompanyContracts"), "Enemy", enemyState, races[r], scenario.fixedEnemyRating)).ToArray();
             }
             else if (calibration && report.enemyReference != null)
                 enemies = ReferenceEnemies(seed, scenario);
@@ -1242,7 +2046,7 @@ public static partial class CompanyBalanceAudit
             if (report.battles.Count == 1)
                 report.assumptions.Add("Exact company replay decodes the original initial snapshot for both sides, retaining stats, equipment, battle seed and campaign state. Current gameplay retirement rules apply to stored traits.");
         }
-        string snapshot = StringArgument("-balanceReplaySnapshot");
+        string snapshot = scenario.researchSnapshot ?? StringArgument("-balanceReplaySnapshot");
         if (snapshot != null)
         {
             string source = Path.GetFullPath(snapshot), logs = Path.GetFullPath("Logs") + Path.DirectorySeparatorChar;
@@ -1256,6 +2060,69 @@ public static partial class CompanyBalanceAudit
             row.rating = (int)C(T("CompanyBattleSession"), "Rating", state, G(state, "Battle"));
             initialInjuries = company.Sum(c => L(U(c), "Injuries").Count);
             report.assumptions.Add("Replayed a preserved synthetic campaign battle snapshot; reports are diagnostic, not a new independent sample.");
+        }
+        if (scenario.summonStudy != null)
+        {
+            var mage = company.FirstOrDefault(member => (int)G(member, "Focus") == 2);
+            if (mage == null) throw new InvalidOperationException("Summon study requires a company mage.");
+            string[] books = { scenario.summonStudy == "summon" || scenario.summonStudy == "both" ? "spell.summon" : "spell.bolt",
+                scenario.summonStudy == "valor" || scenario.summonStudy == "both" ? "spell.massvalor" : "spell.shield" };
+            for (int slot = 0; slot < books.Length; slot++)
+            {
+                var item = (Item)C(T("CompanyEquipment"), "Create", books[slot]);
+                L(state, "Inventory").Add(item); U(mage).SetItem(item, 7 + slot);
+            }
+            U(mage).UpdateSpells();
+        }
+        if (scenario.researchMassBook != null)
+        {
+            var mages = company.Where(member => (int)G(member, "Focus") == 2).ToArray();
+            if (mages.Length < 2) throw new InvalidOperationException("Utility study requires two company mages.");
+            string[][] books = { new[] { "spell.summon", "spell.bolas" }, new[] { "spell.massvalor", scenario.researchMassBook } };
+            for (int i = 0; i < 2; i++)
+            {
+                for (int slot = 0; slot < 2; slot++)
+                {
+                    var item = (Item)C(T("CompanyEquipment"), "Create", books[i][slot]);
+                    L(state, "Inventory").Add(item);
+                    U(mages[i]).SetItem(item, 7 + slot);
+                }
+                U(mages[i]).UpdateSpells();
+            }
+        }
+        if (scenario.weaponStudy != null)
+        {
+            var enemies = ((IEnumerable)C(T("CompanyBattleSession"), "Survivors", state, G(state, "Battle"))).Cast<object>().ToArray();
+            foreach (var enemy in enemies)
+            {
+                Unit unit = U(enemy);
+                if (C(T("SpeciesPolicy"), "GetKind", unit.Race).ToString() != "Sapient") continue;
+                bool melee = unit.Items.OfType<Weapon>().Any(w => w.Range <= 1);
+                bool ranged = unit.GetBestRanged() != null;
+                foreach (var choice in new[] { new { Id="ability.push", Enabled=melee && (scenario.weaponStudy == "push" || scenario.weaponStudy == "both") },
+                    new { Id="ability.called-shot", Enabled=ranged && (scenario.weaponStudy == "called" || scenario.weaponStudy == "both") } })
+                {
+                    if (!choice.Enabled) continue;
+                    int slot = unit.Items[7] == null ? 7 : unit.Items[8] == null ? 8 : -1;
+                    if (slot >= 0) { var item=(Item)C(T("CompanyEquipment"), "Create", choice.Id); L(state,"Inventory").Add(item); unit.SetItem(item,slot); }
+                }
+                unit.UpdateSpells();
+            }
+            if (Environment.GetCommandLineArgs().Contains("-balancePlayerAbilities"))
+            {
+                foreach (var member in company)
+                {
+                    Unit unit = U(member);
+                    bool melee = unit.Items.OfType<Weapon>().Any(w => w.Range <= 1);
+                    bool ranged = unit.GetBestRanged() != null;
+                    string ability = (int)G(member, "Focus") == 1 && ranged ? "ability.called-shot" : melee ? "ability.push" : null;
+                    if (ability == null) continue;
+                    int slot = unit.Items[7] == null ? 7 : unit.Items[8] == null ? 8 : -1;
+                    if (slot >= 0) { var item=(Item)C(T("CompanyEquipment"), "Create", ability); L(state,"Inventory").Add(item); unit.SetItem(item,slot); unit.UpdateSpells(); }
+                }
+                report.assumptions.Add("Company members also receive a weapon ability suited to their role for manual testing.");
+            }
+            S(T("Spell"), "AuditEnemyPushCasts", 0); S(T("Spell"), "AuditEnemyPushMoves", 0); S(T("Spell"), "AuditEnemyCalledCasts", 0);
         }
         if (Environment.GetCommandLineArgs().Contains("-balanceVoreThreat"))
         {
@@ -1272,10 +2139,44 @@ public static partial class CompanyBalanceAudit
         }
         C(view,"Install",state);var session=Activator.CreateInstance(T("CompanyBattleSession"),Flags,null,new object[]{view,state},null);
         File.WriteAllBytes(Path.Combine(row.folder,"initial-company.bin"),Encode(state));C(session,"Start");
+        if (Environment.GetCommandLineArgs().Contains("-balanceIndependentCombatSeed"))
+        {
+            File.WriteAllText(Path.Combine(row.folder, "starting-conditions.txt"), StartingConditions(gm.TacticalMode));
+            State.Rand = new Rand(seed);
+            UnityEngine.Random.InitState(seed);
+            report.assumptions.Add("After identical battle setup, replace combat random state with the trial seed; terrain and starting deployment retain the recorded battle seed.");
+        }
         var mode=gm.TacticalMode;S(mode,"AIAttacker",true);S(mode,"AIDefender",true);S(mode,"IsPlayerTurn",false);S(mode,"turboMode",true);C(mode,"RefreshAIIfNecessary");
         foreach(var camera in Resources.FindObjectsOfTypeAll<Camera>())camera.enabled=false;
         foreach(var renderer in Resources.FindObjectsOfTypeAll<UnityEngine.Tilemaps.TilemapRenderer>())renderer.enabled=false;
         var actors=L(mode,"units").Cast<Actor_Unit>().ToArray();
+        if (Environment.GetCommandLineArgs().Contains("-balanceWeaponMechanicsCheck"))
+        {
+            VerifyWeaponMechanics(actors, mode, session, state, row.folder);
+            row.completed = true; row.outcome = "weapon-mechanics-check"; yield break;
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceCarrierCheck"))
+        {
+            VerifyCarrierReactions(actors, mode, session, state, row.folder);
+            row.completed = true; row.outcome = "carrier-check"; yield break;
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceAbsorptionCheck"))
+        {
+            var pred = actors.First(a => a.Unit.Side == 0 && a.Unit.Predator);
+            var victim = actors.First(a => a.Unit.Side == 1 && !a.Unit.IsDead);
+            pred.Unit.Health = Math.Max(1, pred.Unit.MaxHealth / 2);
+            int before = pred.Unit.Health;
+            C(pred.PredatorComponent, "ForceConsume", victim, PreyLocation.stomach);
+            S(victim.Unit, "Digested", true); victim.Unit.Health = 0;
+            for (int i = 0; i < 3; i++) C(pred.PredatorComponent, "Digest", "");
+            if (pred.Unit.Health != before) throw new Exception("Absorption changed the predator's health.");
+            File.WriteAllText(Path.Combine(row.folder, "absorption-check.txt"), "Three absorption ticks left predator health unchanged at " + before + ".");
+            row.completed = true; row.outcome = "absorption-check"; yield break;
+        }
+        if (Environment.GetCommandLineArgs().Contains("-balanceBuffCheck"))
+        {
+            VerifyGroupBuffs(actors, row.folder); row.completed = true; row.outcome = "buff-check"; yield break;
+        }
         int shieldPercent = IntArgument("-balanceCompanyShield", 0);
         if (shieldPercent > 0)
             foreach (var actor in actors.Where(a => a.Unit.Side == 0))
@@ -1405,11 +2306,37 @@ public static partial class CompanyBalanceAudit
                     File.WriteAllText(Path.Combine(row.folder, "last-decision.txt"), "turn=" + G(mode, "currentTurn") + " step=" + row.steps + " side=" + G(currentAI, "AISide") + " " + DecisionState(currentAI, actors));
                 string cycleBefore = Environment.GetCommandLineArgs().Contains("-balanceTraceCycle") && row.steps >= 340 && row.steps < 380 ? DecisionState(currentAI, actors) : null;
                 var carrierBefore = ((int)G(currentAI, "AISide") == 1 ? enemyActors : new Actor_Unit[0])
-                    .Where(enemy => currentlyCaptured.Any(prey => ReferenceEquals(G(G(prey, "SelfPrey"), "Predator"), enemy)))
+                    .Where(enemy => currentlyCaptured.Any(prey => G(prey, "SelfPrey") != null && ReferenceEquals(G(G(prey, "SelfPrey"), "Predator"), enemy)))
                     .Select(enemy => new { actor = enemy, x = enemy.Position.x, y = enemy.Position.y,
                         nearest = companyActors.Where(a => a.Targetable && !a.Fled && !a.Surrendered && !a.Unit.IsDead)
                             .Select(a => a.Position.GetNumberOfMovesDistance(enemy.Position)).DefaultIfEmpty(99).Min() }).ToArray();
+                bool reactionWasBusy = (bool)G(reactions, "Busy");
+                var priorPlan = Environment.GetCommandLineArgs().Contains("-balanceCarrierInvariant") ? G(currentAI, "path") : null;
                 bool ran = (bool)C(currentAI, "RunAI");
+                if (Environment.GetCommandLineArgs().Contains("-balanceCarrierInvariant"))
+                {
+                    var nextPlan = G(currentAI, "path");
+                    if (nextPlan != null && !ReferenceEquals(priorPlan, nextPlan) && !(bool)G(nextPlan, "CarrierRetreat") && (bool)G(nextPlan, "AllowsAIRouteRisk"))
+                    {
+                        float risk = (float)G(nextPlan, "MaximumAIRouteRisk"); var moving = (Actor_Unit)G(nextPlan, "Actor");
+                        if (risk > 0)
+                        {
+                            row.pursuitRiskyPlans++;
+                            if (risk >= moving.Unit.Health * .25f) throw new Exception("AI planned a pursuit risking at least a quarter of its current HP.");
+                        }
+                    }
+                }
+                if (Environment.GetCommandLineArgs().Contains("-balanceCarrierInvariant") && !reactionWasBusy && (bool)G(reactions, "Busy"))
+                {
+                    var mover = (Actor_Unit)G(reactions, "Mover");
+                    var planned = G(currentAI, "path");
+                    if (mover != null && planned != null && (bool)G(planned, "CarrierRetreat"))
+                    {
+                        row.carrierThreatenedRetreats++;
+                        if ((int)G(mover, "OpportunityAttacksSinceSwallow") > 0)
+                            throw new Exception("A prey carrier initiated another threatened retreat after receiving a reaction.");
+                    }
+                }
                 foreach (var carrier in carrierBefore.Where(c => c.actor.Position.x != c.x || c.actor.Position.y != c.y))
                 {
                     int nearest = companyActors.Where(a => a.Targetable && !a.Fled && !a.Surrendered && !a.Unit.IsDead)
@@ -1461,6 +2388,12 @@ public static partial class CompanyBalanceAudit
         File.WriteAllBytes(Path.Combine(row.folder,"settled-company.bin"),Encode(result));
         if(!nativeTurbo && !calibration && !row.ended && !Environment.GetCommandLineArgs().Contains("-balanceNoRecovery"))
             foreach(string recovery in new[]{"camp","town","town-treated"})row.recovery.Add(Recover(result,recovery,seed));
+        if (scenario.weaponStudy != null)
+        {
+            row.enemyPushCasts = (int)G(T("Spell"), "AuditEnemyPushCasts");
+            row.enemyPushMoves = (int)G(T("Spell"), "AuditEnemyPushMoves");
+            row.enemyCalledCasts = (int)G(T("Spell"), "AuditEnemyCalledCasts");
+        }
         row.completed=true;
         Enrich(row);
     }

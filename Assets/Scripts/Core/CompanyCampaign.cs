@@ -1,4 +1,12 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-18: Allow the company leader to be kept in reserve.
+// 2026-12-11: Persist early non-novice contract mercy progression.
+// 2026-12-11: Save per-member level-up automation and apply it during day progression.
+// 2026-12-06: Persist the selected campaign difficulty.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-29: Persist optional battle-start recording and its sequence number.
 // 2026-11-20: Store the quoted value of a new mage recruit's innate spell.
 // 2026-11-09: Advance campaign rules version for pruning paid boss-contract forces from saved campaigns (mission follow-up).
 // 2026-11-08: Persist company identity and terminal-history state (spec 40E).
@@ -46,6 +54,8 @@ internal sealed class CompanyCharacter
     public string TownId;
     public int Focus;
     public Stat[] LevelChoices;
+    public bool AutomaticLevelUps;
+    public Stat[] LevelPriority;
 
 }
 
@@ -76,6 +86,9 @@ internal sealed class CompanyCampaign
     public string Id = Guid.NewGuid().ToString("N");
     public bool Preview = true;
     public bool Ironman;
+    public CompanyDifficulty Difficulty;
+    public bool RecordBattleStarts;
+    public int BattleRecordingCount;
     public int Seed;
     public uint RandomState;
     public int Width = 20;
@@ -112,11 +125,15 @@ internal sealed class CompanyCampaign
     public string EndingId, EndingKind;
     public int LeaderDigestions;
     public int TotalGoldEarned, MercenariesHired, ContractsCompleted, EnemiesDefeated;
+    public int EarlyContractsEncountered;
+    public bool EarlyContractMercyInitialized;
+    public int GoldFromItemSales;
     public List<CompanyContract> Contracts = new List<CompanyContract>();
     public List<CompanyMemorial> Memorial = new List<CompanyMemorial>();
     public CompanyBattleRecord Battle;
     public CompanyRoadEvent RoadEvent;
     public int NextRoadEventDay;
+    public int BattleEncounterGraceSteps, BattleEncounterGraceUntilDay;
     public int NextPayday = 7;
     // Version zero denotes a pre-upkeep save. Begin/Bind explicitly enroll it without back billing.
     public int EconomyVersion;
@@ -186,7 +203,7 @@ internal sealed class CompanyCampaign
             Terrain == null || Discovered == null || Terrain.Length != Width * Height || Discovered.Length != Terrain.Length ||
             (Roads != null && Roads.Length != Terrain.Length) || (Farms != null && Farms.Length != Terrain.Length) ||
             Position < 0 || Position >= Terrain.Length || DailyActions < 2 || DailyActions > 100 || Actions < 0 || Actions > DailyActions ||
-            ElapsedDays < 0 || CalendarDifficultyStartDay < 0 || CalendarDifficultyStartDay > ElapsedDays ||
+            ElapsedDays < 0 || !Enum.IsDefined(typeof(CompanyDifficulty), Difficulty) || BattleRecordingCount < 0 || CalendarDifficultyStartDay < 0 || CalendarDifficultyStartDay > ElapsedDays ||
             NextPayday < 7 || TownEntryCost < 0 || Gold < 0 || RestDaysRemaining < 0 || RestDaysRemaining > 365 ||
             DailyStage < 0 || DailyStage > 5 || RandomState == 0 || Characters == null || Members == null || Towns == null || Towns.Count == 0 ||
             Terrain.Any(t => t < 0 || t > 3)) throw new InvalidOperationException("Invalid company campaign state.");
@@ -203,7 +220,6 @@ internal sealed class CompanyCampaign
         foreach (var m in Members)
             if (m == null || !ids.Contains(m.CharacterId) || !members.Add(m.CharacterId)) throw new InvalidOperationException("Invalid company membership.");
         if (!Preview && !Ended && (string.IsNullOrEmpty(LeaderId) || !members.Contains(LeaderId))) throw new InvalidOperationException("Company leader is missing.");
-        if (!Preview && !Ended && Members.First(m => m.CharacterId == LeaderId).Reserve) throw new InvalidOperationException("The company leader must remain active.");
         var townIds = new HashSet<string>(); var locations = new HashSet<int>();
         foreach (var t in Towns)
             if (t == null || string.IsNullOrEmpty(t.Id) || !townIds.Add(t.Id) || t.Tile < 0 || t.Tile >= Terrain.Length || !locations.Add(t.Tile))
@@ -242,6 +258,7 @@ internal sealed class CompanyClock
             {
                 ICompanyDailySystem system;
                 if (systems.TryGetValue((CompanyDailyStage)state.DailyStage, out system)) system.Apply(state);
+                CompanyEconomy.ApplyAutomaticLevels(state);
                 state.DailyStage++;
             }
             catch { CompanySnapshot.Restore(state, backup); throw; }

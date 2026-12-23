@@ -1,4 +1,7 @@
 ﻿using System.Linq;
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-11-30: Grant Glue Bomb as a reusable cooldown ability.
+// See CHANGES.md and License.txt for GPL-3.0 terms.
 using UnityEngine;
 using static UnityEngine.UI.CanvasScaler;
 
@@ -276,7 +279,7 @@ class UnitEditor : UnitCustomizer
             else
         if (trait == Traits.GlueBomb && State.World?.ItemRepository != null)
         {
-            Unit.SingleUseSpells.Add(SpellList.GlueBomb.SpellType);
+            Unit.MultiUseSpells.Add(SpellList.GlueBomb.SpellType);
             Unit.UpdateSpells();
         }
             else

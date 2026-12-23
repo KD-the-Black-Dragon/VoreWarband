@@ -1,4 +1,6 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-12-01: Honor Rush immunity to opportunity attacks.
+// 2026-11-30: Track reactions against retreating carriers and limit risky AI charges.
 // 2026-11-28: Detect adjacent enemies and account for ice movement costs.
 // 2026-11-28: Estimate both graze grades at all accuracy levels.
 // 2026-11-28: Exclude Slow Reflexes units from opportunity attacks and risk estimates.
@@ -42,6 +44,7 @@ internal sealed class OpportunityAttacks
 
     internal static IEnumerable<Actor_Unit> Threats(Actor_Unit mover, Vec2i position)
     {
+        if (mover?.Unit != null && mover.Unit.GetStatusEffect(StatusEffectType.Rushing) != null) return Enumerable.Empty<Actor_Unit>();
         // Stable battlefield order; AP and player visibility do not grant immunity.
         return (TacticalUtilities.Units ?? new List<Actor_Unit>()).Where(enemy =>
             enemy != mover && CanAct(enemy) && !enemy.Unit.HasTrait(Traits.SlowReflexes) && enemy.BestMelee != null &&
@@ -112,6 +115,7 @@ internal sealed class OpportunityAttacks
         {
             var enemy = reactors[next++];
             if (!Threats(Mover, origin).Contains(enemy)) continue;
+            Mover.OpportunityAttacksSinceSwallow++;
             Resolving = true;
             try { enemy.Attack(Mover, false, opportunity: true); }
             finally { Resolving = false; }
@@ -202,6 +206,17 @@ internal sealed class OpportunityAttacks
         return risk;
     }
 
+    internal static bool RouteHasReaction(Actor_Unit actor, IList<PathNode> route)
+    {
+        Vec2i position = actor.Position;
+        foreach (var node in route)
+        {
+            if (Threats(actor, position).Any()) return true;
+            position = new Vec2i(node.X, node.Y);
+        }
+        return false;
+    }
+
     internal static bool AIRouteRiskAllowed(Actor_Unit actor, IList<PathNode> route, float maximumRisk)
     {
         int cost;
@@ -233,7 +248,6 @@ internal sealed class OpportunityAttacks
         if (cost >= actor.Movement || new Vec2i(end.X, end.Y).GetNumberOfMovesDistance(target.Position) != 1 ||
             !TacticalUtilities.OpenTile(end.X, end.Y, actor)) return false;
         if (risk == 0) return true;
-        float payoff = ExpectedDamage(actor, target) * (IsPriorityTarget(target) ? 1.75f : 1f);
-        return risk < actor.Unit.Health * .6f && risk <= payoff;
+        return risk < actor.Unit.Health * .25f && risk <= ExpectedDamage(actor, target);
     }
 }

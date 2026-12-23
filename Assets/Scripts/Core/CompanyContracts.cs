@@ -1,4 +1,28 @@
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-22: Price contract rewards at representative health independently of campaign difficulty.
+// 2026-12-22: Fix novice forces and use varied difficulty targets with deterministic base rewards.
+// 2026-12-19: Increase larger-company contract rewards as weekly costs rise.
+// 2026-12-19: Prefer filling available force slots before strengthening combatants.
+// 2026-12-19: Shorten deadlines, show relative challenge and ease recovery after losses.
+// 2026-12-18: Respect reserve status when evaluating deployed power and levels.
+// 2026-12-11: Gradually phase out mercy on the first four non-novice contract forces.
+// 2026-12-07: Use graduated weapon tiers and limit randomly varied enemy armor.
+// 2026-12-07: Base offer strength on the strongest six company members.
+// 2026-12-07: Keep Mantises out of encounters for level-one companies.
+// 2026-12-06: Apply saved campaign difficulty only to newly generated forces.
+// 2026-12-06: Limit early campaign enemies to the company's highest level.
+// 2026-12-05: Give novice contracts fixed rewards, steepen overmatching penalties, and reserve easy offers for recovery.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-12-04: Improve campaign progression, leader AP, and contract estimates.
+// 2026-12-03: Cap enemy levels, moderate rewards and add smoothly fading recovery offers.
+// 2026-12-02: Scale contract targets and rewards against the deployed company.
+// 2026-12-02: Broaden candidate levels and let contract offers keep pace with stronger companies.
+// 2026-12-01: Offer role-appropriate warrior and archer abilities to enemy candidates.
+// 2026-11-30: Include role-appropriate weapon abilities in enemy formation candidates.
+// 2026-11-29: Give generated animals role-appropriate two-choice level-ups.
+// 2026-11-29: Generate bosses with a melee specialty and both weapon types.
 // 2026-11-28: Keep all regular enemy levels within three and skip infeasible formation searches.
 // 2026-11-28: Offer leveled animal candidates during enemy force generation.
 // 2026-11-28: Expand enemy candidates on demand and allow mixed-species substitutions.
@@ -35,6 +59,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 internal enum CompanyContractStatus { Offered, Active, Completed, Expired, Abandoned }
+internal enum CompanyDifficulty { Normal = 0, Easier = 1, Harder = 2 }
 internal enum CompanyContractObjective { RoutForce = 0, RoutBoss = 1 }
 [Serializable]
 internal sealed class CompanyContract
@@ -43,6 +68,11 @@ internal sealed class CompanyContract
     public string BossCharacterId;
     public int Rating, Reward, Tile, Deadline;
     public double Power;
+    public double RelativeDifficulty, TargetPower, PeakDeployedPower, MercyReduction;
+    public double RewardReferencePower, PeakPayoutPower;
+    public int PaidReward, MercyExpiryDay;
+    public bool Introductory;
+    public bool DeterministicReward;
     public int DifficultyRevision, CalendarAgeDays;
     public double CalendarPressure;
     public CompanyContractObjective Objective;
@@ -59,14 +89,14 @@ internal static class CompanyContracts
     internal static double? ForceBudgetAuditOverride;
     internal static int? EnemyRatingAuditOverride;
 #endif
-    internal const int DeadlineDays = 30, RefreshDays = 7;
+    internal const int DeadlineDays = 7, RefreshDays = 7;
     internal const int DifficultyRevision = 1, ProtectedDays = 21;
     internal const int OpeningContractCount = 2, OpeningTargetMinDistance = 3, OpeningTargetMaxDistance = 7;
     internal const int OpeningTargetMinSeparation = 3, PostOpeningMinimumRating = 2;
     const int StandardOfferCount = 4;
     internal const double EasyContractPowerFraction = .40;
     internal static int Reward(int rating, int variation)
-    { return checked((int)Math.Round(rating * 240.0 * (1 + variation / 100.0) / 10) * 10); }
+    { return checked((int)Math.Round((240.0 + Math.Max(0, rating - 1) * 100.0) * (1 + variation / 100.0) / 10) * 10); }
     // Provisional fixed rating scale, independent of the player's roster or treasury.
     internal static double Budget(int rating)
     {
@@ -104,17 +134,13 @@ internal static class CompanyContracts
     internal static double OfferReferencePower(CompanyCampaign state)
     {
         var characters = state.Characters.ToDictionary(c => c.Id);
-        int active = state.Members.Count(m => !m.Reserve);
-        double total = 0;
-        foreach (var member in state.Members)
+        var strongest = state.Members.Select(m =>
         {
             CompanyCharacter character;
-            if (!characters.TryGetValue(member.CharacterId, out character) || character.Unit == null) continue;
-            var healthy = CompanyPower.Evaluate(character.Unit);
-            double current = CompanyPower.Current(character.Unit, healthy);
-            total += current * (member.Reserve ? .35 : 1.0);
-        }
-        return total * CompanyPower.FormationMultiplier(active);
+            if (!characters.TryGetValue(m.CharacterId, out character) || character.Unit == null) return 0.0;
+            return CompanyPower.Payout(character.Unit, CompanyPower.Evaluate(character.Unit));
+        }).OrderByDescending(power => power).Take(CompanyBattleSession.MaximumCampaignBattleForceSize).ToArray();
+        return strongest.Sum() * CompanyPower.FormationMultiplier(strongest.Length);
     }
     internal static int MinimumOfferRating(double companyPower, int maximumRating)
     {
@@ -144,9 +170,94 @@ internal static class CompanyContracts
         if (offerIndex == 3) return maximum;
         return minimum + state.Next(Math.Max(1, maximum - minimum + 1));
     }
+    // The standard target is provisional: player skill and composition affect its
+    // real difficulty, so the estimate must be calibrated from campaign play.
+    internal const double StandardChallengeFraction = .75;
+    internal const double ContractChallengeScale = 1.4;
+    internal static double ActivePower(CompanyCampaign state)
+    {
+        var units = state.Members.Where(m => !m.Reserve)
+            .Select(m => state.Characters.FirstOrDefault(c => c.Id == m.CharacterId))
+            .Where(c => c != null && c.Unit != null).Select(c => c.Unit).ToArray();
+        return units.Sum(u => CompanyPower.Current(u, CompanyPower.Evaluate(u))) * CompanyPower.FormationMultiplier(units.Length);
+    }
+    internal static double PayoutActivePower(CompanyCampaign state)
+    {
+        var units = state.Members.Where(m => !m.Reserve)
+            .Select(m => state.Characters.FirstOrDefault(c => c.Id == m.CharacterId))
+            .Where(c => c != null && c.Unit != null).Select(c => c.Unit).ToArray();
+        return units.Sum(u => CompanyPower.Payout(u, CompanyPower.Evaluate(u))) * CompanyPower.FormationMultiplier(units.Length);
+    }
+    internal static double OfferTarget(CompanyCampaign state, CompanyContract contract, double? activePower = null)
+    { return OfferTargetWithReference(state, contract, null); }
+    static double OfferTargetWithReference(CompanyCampaign state, CompanyContract contract, double? referencePower)
+    {
+        if (contract.TargetPower > 0) return contract.TargetPower;
+        if (contract.RelativeDifficulty <= 0 || contract.Introductory) return Budget(contract.Rating);
+        double target = (referencePower ?? OfferReferencePower(state)) * StandardChallengeFraction * ContractChallengeScale * contract.RelativeDifficulty + 30 * Math.Max(0, contract.CalendarPressure);
+        double remaining = contract.MercyReduction > 0 ? Math.Min(1, Math.Max(0, contract.MercyExpiryDay - state.ElapsedDays) / 14.0) : 0;
+        double mercy = contract.MercyReduction * remaining;
+        double minimum = Budget(2) - (Budget(2) - Budget(1)) * remaining;
+        return Math.Max(minimum, target * (1 - mercy));
+    }
+    internal static int RatingForTarget(double target)
+    {
+        for (int r = 1; r <= 6; r++) if (Budget(r) >= target) return r;
+        return (int)Math.Min(1000, Math.Max(1, Math.Ceiling((target - 45) / 30)));
+    }
+    internal static int StandardReward(CompanyCampaign state, CompanyContract contract, double? activePower = null, double? referencePower = null)
+    {
+        if (contract.Introductory || (contract.Status != CompanyContractStatus.Offered && !contract.DeterministicReward)) return contract.Reward;
+        double power = OfferTargetWithReference(state, contract, referencePower);
+        // Price the nominal target, before campaign difficulty or generation variance.
+        return (int)Math.Min(int.MaxValue, Math.Round(240 + Math.Max(0, power - 75) * 6, MidpointRounding.AwayFromZero));
+    }
+    internal static double RewardMultiplier(double enemyPower, double deployedPower)
+    {
+        if (deployedPower <= 0) return 1;
+        double difficulty = Math.Max(0, enemyPower / (deployedPower * StandardChallengeFraction * ContractChallengeScale));
+        return difficulty < 1 ? Math.Pow(difficulty, 4) : Math.Min(1.5, 1 + .6 * (difficulty - 1));
+    }
+    internal static int ExpectedReward(CompanyCampaign state, CompanyContract contract, double? activePower = null, double? referencePower = null)
+    {
+        if (contract.Introductory || contract.RelativeDifficulty <= 0) return contract.Reward;
+        double current = PayoutActivePower(state);
+        double deployed = Math.Max(current, contract.PeakPayoutPower);
+        double enemy = OfferTargetWithReference(state, contract, referencePower);
+        return (int)Math.Min(int.MaxValue, Math.Max(0, Math.Round(StandardReward(state, contract, current, referencePower) * RewardMultiplier(enemy, deployed))));
+    }
+    internal static string DifficultyName(CompanyCampaign state, CompanyContract contract, double? activePower = null, double? referencePower = null)
+    {
+        if (contract.Introductory) return "Novice Contract";
+        double strength = referencePower ?? OfferReferencePower(state);
+        double enemy = contract.Power > 0 ? contract.Power : OfferTargetWithReference(state, contract, referencePower);
+        double ratio = strength > 0 ? enemy / strength : 1.5;
+        double relative = ratio / (StandardChallengeFraction * ContractChallengeScale);
+        string name = relative < .875 ? "Easy" : relative < 1.125 ? "Normal" : relative < 1.375 ? "Hard" : "Very hard";
+        return name + " (" + Math.Round(ratio * 100).ToString("0") + "% of company power)";
+    }
     internal static double RoadEncounterMultiplier(double pressure)
     { return 1 + Math.Min(4 - 1, Math.Max(0, pressure) * .015); }
     internal static double Power(Unit unit) => CompanyPower.Healthy(unit);
+    internal static double DifficultyMultiplier(CompanyCampaign state)
+    {
+        if (state.Difficulty == CompanyDifficulty.Easier) return .85;
+        if (state.Difficulty == CompanyDifficulty.Harder) return 1 + .01 * (((long)state.ElapsedDays + 1) / 2);
+        return 1;
+    }
+    internal static int HighestCompanyLevel(CompanyCampaign state)
+    {
+        return state.Members.Select(m => state.Characters.FirstOrDefault(c => c.Id == m.CharacterId))
+            .Where(c => c != null && c.Unit != null).Select(c => c.Unit.Level).DefaultIfEmpty(1).Max();
+    }
+    internal static int HighestActiveLevel(CompanyCampaign state)
+    {
+        return state.Members.Where(m => !m.Reserve)
+            .Select(m => state.Characters.FirstOrDefault(c => c.Id == m.CharacterId))
+            .Where(c => c != null && c.Unit != null).Select(c => c.Unit.Level).DefaultIfEmpty(1).Max();
+    }
+    internal static int EnemyLevelCap(CompanyCampaign state)
+    { return (int)Math.Min(int.MaxValue, (long)HighestCompanyLevel(state) + (state.ElapsedDays < 15 ? 0 : 1)); }
     internal static IEnumerable<CompanyCharacter> Survivors(CompanyCampaign state, CompanyContract contract)
     { return contract.EnemyIds.Except(contract.DefeatedIds).Select(id => state.Characters.Single(c => c.Id == id)); }
     internal static CompanyCharacter Enemy(CompanyCampaign state, Race race, int rating)
@@ -161,7 +272,9 @@ internal static class CompanyContracts
         }
         // Include leveled animals in the initial candidate pool, not only in later retries.
         // The retry stage can still produce higher levels as the force budget rises.
-        int animalLevel = 1 + state.Next(Math.Min(8, Math.Max(1, rating)));
+        int animalCeiling = Math.Min(8, Math.Max(1, rating));
+        int animalFloor = Math.Max(1, animalCeiling - 2);
+        int animalLevel = animalFloor + state.Next(animalCeiling - animalFloor + 1);
         if (animalLevel > 1) return AnimalEnemyAtLevel(state, race, animalLevel);
         return CompanyEconomy.Random(state, () =>
         {
@@ -181,16 +294,35 @@ internal static class CompanyContracts
     {
         var enemy = CompanyEconomy.Create(state, race, focus, false, level, enemy: true);
         AddEnemySpecialtyTrait(state, enemy.Unit, focus, level);
+        AddEnemyWeaponAbility(state, enemy.Unit, focus, level);
         enemy.Unit.SetName(SpeciesPolicy.DisplayName(race) + " " + new[] { "Warrior", "Archer", "Mage" }[enemy.Focus], UnitNameKind.GenericArchetype);
         return enemy;
     }
 
-    static CompanyCharacter AnimalEnemyAtLevel(CompanyCampaign state, Race race, int level)
+    static void AddEnemyWeaponAbility(CompanyCampaign state, Unit unit, int focus, int level)
+    {
+        // Preserve the opening encounters and give higher-level candidates a modest chance.
+        if (level < 2 || unit.MaxMana < 12 || state.Next(3) != 0) return;
+        bool melee = unit.Items.OfType<Weapon>().Any(w => w.Range <= 1);
+        bool ranged = unit.GetBestRanged() != null;
+        if (!melee && !ranged) return;
+        int slot = unit.Items[(int)CompanySlot.Spell1] == null ? (int)CompanySlot.Spell1 :
+            unit.Items[(int)CompanySlot.Spell2] == null ? (int)CompanySlot.Spell2 : -1;
+        if (slot < 0) return;
+        bool useRanged = ranged && (!melee || focus == 1 || (focus != 0 && state.Next(2) == 0));
+        var rangedChoices = new[] { "ability.called-shot", "ability.pin-down", "ability.suppress" };
+        var meleeChoices = new[] { "ability.push", "ability.gut-punch", "ability.defend", "ability.rush" };
+        var options = useRanged ? rangedChoices : meleeChoices;
+        unit.SetItem(CompanyEquipment.Create(options[state.Next(options.Length)]), slot);
+        unit.UpdateSpells();
+    }
+
+    internal static CompanyCharacter AnimalEnemyAtLevel(CompanyCampaign state, Race race, int level)
     {
         var animal = Enemy(state, race, 1);
         return CompanyEconomy.Random(state, () =>
         {
-            for (int current = 1; current < level; current++) animal.Unit.LevelUp(Stat.Voracity);
+            for (int current = 1; current < level; current++) WarbandStats.LevelAnimal(animal.Unit);
             if (level > 1) animal.Unit.SetExp(animal.Unit.GetExperienceRequiredForLevel(level - 1));
             animal.Unit.Health = animal.Unit.MaxHealth;
             animal.Unit.RestoreManaPct(1);
@@ -202,13 +334,14 @@ internal static class CompanyContracts
     {
         Unit unit = candidate.Unit;
         int slot = state.Next(5);
+        if (slot < 4 && state.Next(5) != 0) return;
         if (slot == 4)
         {
             if (candidate.Focus == 2) return;
             slot = candidate.Focus == 1 ? (int)CompanySlot.Ranged : (int)CompanySlot.Melee;
         }
         CompanySlot gearSlot = (CompanySlot)slot;
-        int maxTier = unit.Level >= 10 ? 3 : unit.Level >= 5 ? 2 : 1;
+        int maxTier = gearSlot == CompanySlot.Melee || gearSlot == CompanySlot.Ranged ? Math.Min(9, Math.Max(1, (unit.Level + 1) / 2)) : unit.Level >= 10 ? 3 : unit.Level >= 5 ? 2 : 1;
         var choices = CompanyEquipment.Catalog.Where(d => d.Slot == gearSlot && !d.EnemyOnly && !d.Retired &&
             !CompanyEquipment.IsRetiredEvasionArmor(d) && d.Tier <= maxTier).ToArray();
         if (choices.Length == 0) return;
@@ -248,23 +381,26 @@ internal static class CompanyContracts
         }).ToArray();
         if (available.Length > 0) unit.AddTrait(available[state.Next(available.Length)]);
     }
-    static List<CompanyCharacter> Generate(CompanyCampaign state, int rating, bool bossContract, out string bossId)
+    static List<CompanyCharacter> Generate(CompanyCampaign state, int rating, bool bossContract, out string bossId, double targetPower)
     {
         bossId = null;
         Race[] races = SpeciesPolicy.GetAvailable(SpeciesUse.Enemy);
+        if (HighestActiveLevel(state) <= 1) races = races.Where(r => r != Race.Mantis).ToArray();
         if (races.Length == 0) throw new InvalidOperationException(SpeciesPolicy.UnavailableMessage);
         // Keep introductory enemies in their established low-power range.
         if (rating == 1)
             races = races.Where(r => SpeciesPolicy.GetKind(r) == SpeciesKind.Sapient || r == Race.SpitterSlugs).ToArray();
         if (races.Length == 0) throw new InvalidOperationException(SpeciesPolicy.UnavailableMessage);
-        double budget = Budget(rating);
+        double budget = targetPower > 0 ? targetPower : Budget(rating);
 #if UNITY_EDITOR
         if (ForceBudgetAuditOverride.HasValue) budget = ForceBudgetAuditOverride.Value;
-        int enemyRating = EnemyRatingAuditOverride ?? rating;
+        int enemyRating = EnemyRatingAuditOverride ?? (rating == 1 ? 1 : HighestCompanyLevel(state));
 #else
-        int enemyRating = rating;
+        int enemyRating = rating == 1 ? 1 : HighestCompanyLevel(state);
 #endif
         double low = budget * .92, high = budget * 1.08;
+        int levelCap = EnemyLevelCap(state);
+        enemyRating = Math.Min(enemyRating, levelCap);
         // Start with varied candidates, then generate additional level and equipment variants only if needed.
         var regularPool = Enumerable.Range(0, 48).Select(_ => Enemy(state, races[state.Next(races.Length)], enemyRating)).ToArray();
         CompanyCharacter boss = null;
@@ -274,18 +410,24 @@ internal static class CompanyContracts
                 SpeciesPolicy.IsAllowed(r, SpeciesUse.Mercenary)).ToArray();
             if (sapientRaces.Length == 0) throw new InvalidOperationException("No enabled sapient species are available for a boss contract.");
             Race bossRace = sapientRaces[state.Next(sapientRaces.Length)];
-            int bossLevel = rating == int.MaxValue ? int.MaxValue : Math.Max(2, rating + 1);
-            boss = CompanyEconomy.Create(state, bossRace, 1, false, bossLevel, enemy: true);
-            AddEnemySpecialtyTrait(state, boss.Unit, 1, bossLevel);
+            int bossLevel = (int)Math.Min(levelCap, Math.Max(2L, (long)enemyRating + 1));
+            boss = CompanyEconomy.Create(state, bossRace, 0, false, bossLevel, enemy: true);
+            AddEnemySpecialtyTrait(state, boss.Unit, 0, bossLevel);
             var melee = CompanyEquipment.Generated(state, CompanySlot.Melee, bossLevel);
             boss.Unit.SetItem(CompanyEquipment.Create(melee.Id), (int)CompanySlot.Melee);
-            boss.Unit.SetName(SpeciesPolicy.DisplayName(bossRace) + " Archer (Boss)", UnitNameKind.GenericArchetype);
+            var ranged = CompanyEquipment.Generated(state, CompanySlot.Ranged, bossLevel);
+            boss.Unit.SetItem(CompanyEquipment.Create(ranged.Id), (int)CompanySlot.Ranged);
+            AddEnemyWeaponAbility(state, boss.Unit, 0, bossLevel);
+            boss.Unit.SetName(SpeciesPolicy.DisplayName(bossRace) + " Warrior (Boss)", UnitNameKind.GenericArchetype);
         }
         var pool = boss == null ? regularPool.ToList() : regularPool.Concat(new[] { boss }).ToList();
         var powers = pool.ToDictionary(c => c.Id, c => Power(c.Unit));
-        var exactPreferred = BestExactPreferredForce(pool.ToArray(), powers, budget, low, high, boss);
+        // The legacy exact search builds six units and is only valid when the force cap permits it.
+        var exactPreferred = CompanyBattleSession.MaximumCampaignBattleForceSize >= 6 ?
+            BestExactPreferredForce(pool.ToArray(), powers, budget, low, high, boss) : null;
         if (exactPreferred != null)
         {
+            ReplaceIsolatedRockSlugs(exactPreferred, pool, powers, boss);
             foreach (CompanyCharacter selected in exactPreferred)
             { selected.Employment = CompanyEmployment.Unavailable; selected.Unit.Side = 1; }
             if (boss != null) bossId = boss.Id;
@@ -294,8 +436,14 @@ internal static class CompanyContracts
 
         int sapientTarget = Math.Min(4, pool.Count(IsSapient));
         int animalTarget = Math.Min(2, pool.Count - pool.Count(IsSapient));
+        List<CompanyCharacter> bestUnderBudget = null;
+        List<CompanyCharacter> bestInBand = null;
+        double bestPower = -1;
+        double bestInBandDistance = double.MaxValue;
         for (int attempt = 0; attempt < 40; attempt++)
         {
+            // A low-budget battle need not repeatedly search for a fifth unit that cannot fit.
+            if (bestInBand != null && attempt >= 6) break;
             if (attempt > 0 && attempt % 5 == 0)
             {
                 // Explore fresh units with new equipment and progressively higher levels. The work
@@ -307,14 +455,14 @@ internal static class CompanyContracts
                     CompanyCharacter candidate;
                     if (SpeciesPolicy.GetKind(race) == SpeciesKind.Sapient && extraLevels > 0)
                     {
-                        int candidateLevel = (int)Math.Min(int.MaxValue, (long)Math.Max(1, enemyRating) + extraLevels);
+                        int candidateLevel = (int)Math.Min(levelCap, (long)Math.Max(1, enemyRating) + extraLevels);
                         if (boss != null) candidateLevel = Math.Min(candidateLevel, Math.Max(1, boss.Unit.Level - 1));
                         candidate = SapientEnemyAtLevel(state, race, state.Next(3), candidateLevel);
                         VaryEnemyEquipment(state, candidate);
                     }
                     else if (SpeciesPolicy.GetKind(race) == SpeciesKind.Animal && extraLevels > 0)
                     {
-                        int candidateLevel = (int)Math.Min(int.MaxValue, (long)Math.Max(1, enemyRating - 2) + extraLevels);
+                        int candidateLevel = (int)Math.Min(levelCap, (long)Math.Max(1, enemyRating - 2) + extraLevels);
                         candidate = AnimalEnemyAtLevel(state, race, candidateLevel);
                     }
                     else candidate = Enemy(state, race, enemyRating);
@@ -343,13 +491,8 @@ internal static class CompanyContracts
                 if (IsSapient(selected)) sapients++; else animals++;
             }
 
-            // Improve or swap selected members before and after filling additional slots.
-            ImproveForce(pool, powers, force, ref sum, ref sapients, ref animals, low, high, boss);
-
-            // Add beyond the 4+2 target only when the band still needs it and no same-kind upgrade
-            // can reach the band. If a desired slot cannot fit under the cap, another feasible role
-            // may fill the remaining budget instead. The existing eight-unit cap still applies.
-            for (int pick = 0; pick < 96 && force.Count < CompanyBattleSession.MaximumCampaignBattleForceSize && ForcePower(sum, force.Count) < low; pick++)
+            // Fill affordable slots first, even when a smaller group already reaches the target band.
+            for (int pick = 0; pick < 96 && force.Count < CompanyBattleSession.MaximumCampaignBattleForceSize; pick++)
             {
                 bool needSapient = sapients < sapientTarget;
                 bool needAnimal = animals < animalTarget;
@@ -372,34 +515,54 @@ internal static class CompanyContracts
                     break;
                 }
 
-                CompanyCharacter selected = null;
-                double crossingPower = double.MaxValue, bestUnderPower = double.MinValue;
-                foreach (CompanyCharacter candidate in candidates)
-                {
-                    double projected = ForcePower(sum + powers[candidate.Id], force.Count + 1);
-                    if (projected >= low)
-                    {
-                        if (projected < crossingPower) { crossingPower = projected; selected = candidate; }
-                    }
-                    else if (crossingPower == double.MaxValue && projected > bestUnderPower)
-                    { bestUnderPower = projected; selected = candidate; }
-                }
-                if (selected == null) break;
+                CompanyCharacter selected = candidates.OrderBy(c => c.Unit.Level).ThenBy(c => powers[c.Id]).First();
                 force.Add(selected); sum += powers[selected.Id];
                 if (IsSapient(selected)) sapients++; else animals++;
             }
 
             ImproveForce(pool, powers, force, ref sum, ref sapients, ref animals, low, high, boss);
 
-            if (force.Count > 0 && ForcePower(sum, force.Count) >= low && ForcePower(sum, force.Count) <= high)
+            double assembledPower = ForcePower(sum, force.Count);
+            if (force.Count > 0 && assembledPower <= high && (bestUnderBudget == null || force.Count > bestUnderBudget.Count || (force.Count == bestUnderBudget.Count && assembledPower > bestPower)))
+            { bestUnderBudget = force.ToList(); bestPower = assembledPower; }
+            if (force.Count > 0 && assembledPower >= low && assembledPower <= high)
             {
-                foreach (CompanyCharacter selected in force)
-                { selected.Employment = CompanyEmployment.Unavailable; selected.Unit.Side = 1; }
-                if (boss != null) bossId = boss.Id;
-                return force;
+                double distance = Math.Abs(assembledPower - budget);
+                if (bestInBand == null || force.Count > bestInBand.Count || (force.Count == bestInBand.Count && distance < bestInBandDistance))
+                { bestInBand = force.ToList(); bestInBandDistance = distance; }
+                if (force.Count >= CompanyBattleSession.MaximumCampaignBattleForceSize) break;
             }
         }
-        throw new InvalidOperationException("The enabled species cannot currently fill this contract's power band. No fallback species were added.");
+        if (bestInBand != null)
+        {
+            ReplaceIsolatedRockSlugs(bestInBand, pool, powers, boss);
+            foreach (var selected in bestInBand)
+            { selected.Employment = CompanyEmployment.Unavailable; selected.Unit.Side = 1; }
+            if (boss != null) bossId = boss.Id;
+            return bestInBand;
+        }
+        if (bestUnderBudget != null)
+        {
+            ReplaceIsolatedRockSlugs(bestUnderBudget, pool, powers, boss);
+            foreach (var selected in bestUnderBudget)
+            { selected.Employment = CompanyEmployment.Unavailable; selected.Unit.Side = 1; }
+            if (boss != null) bossId = boss.Id;
+            return bestUnderBudget;
+        }
+        throw new InvalidOperationException("The enabled species cannot currently form an enemy force for this contract.");
+    }
+    static void ReplaceIsolatedRockSlugs(List<CompanyCharacter> force, List<CompanyCharacter> pool, Dictionary<string, double> powers, CompanyCharacter boss)
+    {
+        if (force.Count >= 5) return;
+        for (int i = 0; i < force.Count; i++)
+        {
+            var original = force[i];
+            if (original.Unit.Race != Race.RockSlugs) continue;
+            var replacement = pool.Where(c => c.Unit.Race != Race.RockSlugs && !force.Contains(c) && CompatibleLevel(force, c, original, boss))
+                .OrderBy(c => Math.Abs(powers[c.Id] - powers[original.Id])).FirstOrDefault();
+            if (replacement != null) force[i] = replacement;
+            else { force.RemoveAt(i); i--; }
+        }
     }
     static bool TrySwapAndAdd(List<CompanyCharacter> pool, Dictionary<string, double> powers,
         List<CompanyCharacter> force, ref double sum, double high, double target, CompanyCharacter boss)
@@ -577,17 +740,43 @@ internal static class CompanyContracts
 
         // The offer fixes the rating and reward; only materialize the force when the company reaches the target.
         string bossId;
-        var force = Generate(state, contract.Rating, contract.Objective == CompanyContractObjective.RoutBoss, out bossId);
+        double nominalTarget = contract.TargetPower > 0 ? contract.TargetPower : Budget(contract.Rating);
+        double difficultyMultiplier = DifficultyMultiplier(state);
+        int priorContracts = state.EarlyContractsEncountered;
+        if (!state.EarlyContractMercyInitialized)
+            priorContracts = state.Contracts.Count(c => c != contract && !c.Introductory &&
+                (c.Status == CompanyContractStatus.Completed || (c.EnemyIds != null && c.EnemyIds.Count > 0)));
+        double earlyMercy = contract.Introductory ? 1 : 1 - .05 * Math.Max(0, 4 - priorContracts);
+        List<CompanyCharacter> force;
+        if (contract.Introductory)
+        {
+            var sapients = SpeciesPolicy.GetAvailable(SpeciesUse.Enemy).Where(r => SpeciesPolicy.GetKind(r) == SpeciesKind.Sapient && SpeciesPolicy.IsAllowed(r, SpeciesUse.Mercenary)).ToArray();
+            if (sapients.Length == 0 || !SpeciesPolicy.IsAllowed(Race.SpitterSlugs, SpeciesUse.Enemy))
+                throw new InvalidOperationException("Novice contracts require an enabled sapient species and Spitter Slugs.");
+            bossId = null;
+            force = new List<CompanyCharacter> { Enemy(state, sapients[state.Next(sapients.Length)], 1), Enemy(state, Race.SpitterSlugs, 1), Enemy(state, Race.SpitterSlugs, 1) };
+            foreach (var enemy in force) { enemy.Employment = CompanyEmployment.Unavailable; enemy.Unit.Side = 1; }
+        }
+        else force = Generate(state, contract.Rating, contract.Objective == CompanyContractObjective.RoutBoss, out bossId, nominalTarget * difficultyMultiplier * earlyMercy);
+        if (!contract.Introductory)
+        {
+            state.EarlyContractMercyInitialized = true;
+            state.EarlyContractsEncountered = Math.Min(4, priorContracts + 1);
+        }
         contract.EnemyIds = force.Select(c => c.Id).ToList();
         contract.DefeatedIds = new List<string>();
         contract.BossCharacterId = bossId;
         contract.Power = CompanyPower.Force(force.Select(c => c.Unit));
+        // Keep the nominal target for compatibility with existing campaign records.
+        contract.RewardReferencePower = nominalTarget;
         state.Characters.AddRange(force);
     }
     internal static void EnsureTown(CompanyCampaign state, CompanyTown town)
+    { EnsureTownCore(state, town, false); }
+    static void EnsureTownCore(CompanyCampaign state, CompanyTown town, bool forceRefresh)
     {
         if (state.Preview || (town.ContractRefreshDay > state.ElapsedDays)) return;
-        bool openingPool = state.ElapsedDays == 0 && state.ContractsCompleted == 0 && town.ContractRefreshDay == 0 &&
+        bool openingPool = !forceRefresh && state.ElapsedDays == 0 && state.ContractsCompleted == 0 && town.ContractRefreshDay == 0 &&
             state.Towns.Count > 0 && town.Id == state.Towns[0].Id;
         if (SpeciesPolicy.GetAvailable(SpeciesUse.Enemy).Length == 0)
         {
@@ -595,10 +784,13 @@ internal static class CompanyContracts
             return;
         }
         double pressure = CalendarPressure(state);
-        int reputationMaximum = ReputationRatingCeiling(state);
         double companyPower = OfferReferencePower(state);
+        // Reputation still contributes, but cannot prevent a growing company from
+        // seeing appropriately challenging work. Keep the easier offer floor intact.
+        int reputationMaximum = Math.Max(ReputationRatingCeiling(state),
+            MinimumOfferRating(companyPower * 1.5, int.MaxValue));
         int reputationMinimum = MinimumOfferRatingForState(state, companyPower, reputationMaximum);
-        bool firstVisit = town.ContractRefreshDay == 0;
+        bool firstVisit = !forceRefresh && town.ContractRefreshDay == 0;
         var existingOffers = state.Contracts.Where(c => c.TownId == town.Id && c.Status == CompanyContractStatus.Offered).ToList();
         int offerCount = firstVisit ? (openingPool ? StandardOfferCount : Math.Max(0, StandardOfferCount - existingOffers.Count)) : 1;
         CompanyContract replacement = null;
@@ -607,6 +799,7 @@ internal static class CompanyContracts
             replacement = existingOffers[0];
             existingOffers.RemoveAt(0);
         }
+        bool hasNormal = existingOffers.Any(c => !c.Introductory && c.MercyReduction <= 0 && c.RelativeDifficulty > 0 && c.RelativeDifficulty <= 1);
         Race[] availableEnemies = SpeciesPolicy.GetAvailable(SpeciesUse.Enemy);
         bool canOfferBoss = state.ContractsCompleted >= OpeningContractCount && availableEnemies.Any(r =>
             SpeciesPolicy.GetKind(r) == SpeciesKind.Sapient && SpeciesPolicy.IsAllowed(r, SpeciesUse.Mercenary));
@@ -630,8 +823,21 @@ internal static class CompanyContracts
                 foreach (string id in replacement.EnemyIds) state.Characters.RemoveAll(c => c.Id == id);
                 state.Contracts.Remove(replacement); replacement = null;
             }
+            bool novice = openingPool && i < OpeningContractCount;
+            double relativeDifficulty = 1;
+            if (!novice && hasNormal)
+            {
+                int maximum = state.ElapsedDays < 30 ? 135 : 150;
+                var used = state.Contracts.Where(c => c.TownId == town.Id && c.Status == CompanyContractStatus.Offered)
+                    .Select(c => (int)Math.Round(c.RelativeDifficulty * 100)).ToArray();
+                var choices = Enumerable.Range(115, maximum - 114).Where(value => !used.Contains(value)).ToArray();
+                relativeDifficulty = (choices.Length == 0 ? 125 : choices[state.Next(choices.Length)]) / 100.0;
+            }
+            if (!novice && relativeDifficulty == 1) hasNormal = true;
             var contract = new CompanyContract { Id = Guid.NewGuid().ToString("N"), TownId = town.Id, Rating = rating,
-                Reward = Reward(rating, state.Next(21) - 10),
+                Reward = novice ? Reward(1, 0) : Reward(rating, 0), DeterministicReward = !novice,
+                RelativeDifficulty = relativeDifficulty,
+                Introductory = openingPool && i < OpeningContractCount,
                 Tile = possible[state.Next(possible.Length)], Power = 0, EnemyIds = new List<string>(), DefeatedIds = new List<string>(),
                 Objective = i == bossOfferIndex ? CompanyContractObjective.RoutBoss : CompanyContractObjective.RoutForce,
                 DifficultyRevision = DifficultyRevision, CalendarAgeDays = pressureAge, CalendarPressure = pressure };
@@ -641,10 +847,45 @@ internal static class CompanyContracts
     }
     internal static int Distance(CompanyCampaign state, int a, int b)
     { return Math.Abs(a % state.Width - b % state.Width) + Math.Abs(a / state.Width - b / state.Width); }
+    internal static void OfferMercyAfterLoss(CompanyCampaign state, int losses, int deployedMercenaries)
+    {
+        if (state.Ended || losses < 1 || state.Towns.Count == 0) return;
+        var town = state.Towns.OrderBy(t => Distance(state, state.Position, t.Tile)).First();
+        // Seed an unvisited town's normal offers before replacing some with recovery work.
+        if (town.ContractRefreshDay == 0) EnsureTownCore(state, town, false);
+        int originalRefresh = town.ContractRefreshDay;
+        double lossFraction = Math.Min(1, losses / (double)Math.Max(1, deployedMercenaries));
+        double reduction = Math.Min(.65, .15 + .5 * lossFraction);
+        var before = new HashSet<string>(state.Contracts.Select(c => c.Id));
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            town.ContractRefreshDay = state.ElapsedDays;
+            EnsureTownCore(state, town, true);
+            var created = state.Contracts.Where(c => c.TownId == town.Id && c.Status == CompanyContractStatus.Offered && !before.Contains(c.Id)).ToArray();
+            foreach (var offer in created.Take(2))
+            {
+                offer.RelativeDifficulty = .75;
+                offer.Introductory = false;
+                offer.MercyReduction = reduction;
+                offer.MercyExpiryDay = checked(state.ElapsedDays + 14);
+                before.Add(offer.Id);
+            }
+        }
+        if (originalRefresh > state.ElapsedDays) town.ContractRefreshDay = originalRefresh;
+    }
     internal static void Accept(CompanyCampaign state, CompanyContract contract)
     {
         if (state.Busy || state.InBattle || contract.Status != CompanyContractStatus.Offered || !state.Towns.Any(t => t.Id == contract.TownId && t.Tile == state.Position))
             throw new InvalidOperationException("Visit the offering town to accept this contract.");
+        if (contract.RelativeDifficulty > 0)
+        {
+            if (!contract.Introductory) contract.DeterministicReward = true;
+            int standard = StandardReward(state, contract);
+            double target = OfferTarget(state, contract);
+            contract.Rating = RatingForTarget(target);
+            contract.Reward = standard;
+            contract.TargetPower = target;
+        }
         contract.Status = CompanyContractStatus.Active; contract.Deadline = state.ElapsedDays + DeadlineDays;
     }
     internal static void Fail(CompanyCampaign state, CompanyContract contract, bool abandoned)
@@ -661,8 +902,10 @@ internal static class CompanyContracts
             if (string.IsNullOrEmpty(contract.BossCharacterId) || !contract.DefeatedIds.Contains(contract.BossCharacterId)) return false;
         }
         else if (Survivors(state, contract).Any()) return false;
-        contract.Status = CompanyContractStatus.Completed; state.Gold += contract.Reward;
-        state.Reputation++; state.TotalGoldEarned += contract.Reward; state.ContractsCompleted++;
+        int payment = ExpectedReward(state, contract);
+        contract.PaidReward = payment;
+        contract.Status = CompanyContractStatus.Completed; state.Gold += payment;
+        state.Reputation++; state.TotalGoldEarned += payment; state.ContractsCompleted++;
         return true;
     }
     internal static bool HasReleasedBossForce(CompanyContract contract)
@@ -696,7 +939,7 @@ internal static class CompanyContracts
         }
 
         // The battle event and result summary are recorded before this cleanup. Keep only the completed contract's public history.
-        contract.EnemyIds.Clear(); contract.DefeatedIds.Clear(); contract.BossCharacterId = null; contract.Power = 0;
+        contract.EnemyIds.Clear(); contract.DefeatedIds.Clear(); contract.BossCharacterId = null; contract.Power = 0; contract.RewardReferencePower = 0;
     }
     internal static void Validate(CompanyCampaign state)
     {

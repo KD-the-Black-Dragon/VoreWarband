@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-12-19: Accept legacy balance profiles containing the now-retired Frenzy trait.
 // 2026-11-06: Versioned official species balance, isolated developer drafts and validated interchange (spec 40A).
 // See CHANGES.md and License.txt for GPL-3.0 terms. Existing dependency notices remain applicable.
 using System;
@@ -232,7 +233,7 @@ internal static class BalanceAuthoring
     }
     static void ValidateTraits(IEnumerable<Traits> traits)
     {
-        if (traits == null || traits.Any(t => !Enum.IsDefined(typeof(Traits), t) || TraitsMethods.IsRetired(t)))
+        if (traits == null || traits.Any(t => !Enum.IsDefined(typeof(Traits), t) || (TraitsMethods.IsRetired(t) && t != Traits.Frenzy)))
             throw new InvalidDataException("A trait is missing, retired or depends on unsupported external trait code.");
     }
     internal static BalanceProfile BuiltinProfile()

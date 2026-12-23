@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-30: Display weapon-ability cooldown and weapon requirements.
+// 2026-11-30: Display Glue Bomb cooldown instead of the summon-limit message.
+// 2026-11-29: Disable spell commands when an enemy is adjacent.
 // 2026-11-23: Disable summon commands after the side’s battle allowance is used.
 // 2026-11-02: Style dynamically generated tactical ability buttons with the shared blue palette (spec 16).
 // 2026-11-03: Remove permanently retired identity branches/entries while preserving shared behavior (spec 21).
@@ -143,7 +146,7 @@ public class AdvancedUnitCommands : MonoBehaviour
             button.onClick.RemoveAllListeners();
         }
         int ModifiedManaCost = spell.ManaCost + (spell.ManaCost * (actor.Unit.GetStatusEffect(StatusEffectType.SpellForce) != null ? actor.Unit.GetStatusEffect(StatusEffectType.SpellForce).Duration/10: 0));
-        button.GetComponentInChildren<Text>().text = spell.Name + (!spell.AvailableFor(actor) ? "\n(limit reached)" : (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree) ? "" : "\n(no mana)");
+        button.GetComponentInChildren<Text>().text = spell.Name + (!spell.AvailableFor(actor) ? "\n(" + spell.UnavailableReason(actor) + ")" : (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree) ? "" : "\n(no mana)");
         button.onClick.AddListener(new UnityEngine.Events.UnityAction(() => State.GameManager.TacticalMode.SetMagicMode(spell)));
 
         button.onClick.AddListener(() =>
@@ -154,7 +157,7 @@ public class AdvancedUnitCommands : MonoBehaviour
 
         TacticalHudView.StyleButton(button, color);
 
-        button.interactable = spell.AvailableFor(actor) && (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree);
+        button.interactable = spell.CanCastFrom(actor, actor.Position) && (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree);
         button.gameObject.SetActive(true);
         index++;
         return button;

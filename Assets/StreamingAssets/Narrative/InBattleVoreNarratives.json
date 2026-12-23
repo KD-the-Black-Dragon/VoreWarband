@@ -29,7 +29,7 @@
         "\"Mine,\" {actor.display} growls as {actor.he} pats the {bulge} where {target.display} has finally gone still.",
         "\"You're definitely mine now,\" {actor.display} coos, and {actor.he} gives {actor.his} {greedy} {stomach} a triumphant slap.",
         "{actor.display} sighs as {actor.he} feels {target.display} surrender completely to the {greedy} {stomach} around {target.him}.",
-        "The {target.display} {bulge} on {actor.display}'s {stomach} gives one last twitch of resistance, then goes limp for good.",
+        "The {target.name} {bulge} on {actor.display}'s {stomach} gives one last twitch of resistance, then goes limp for good.",
         "{actor.display}'s {stomach} ceases its wobbling, and {actor.he} knows that {target.display} belongs to {actor.him} now."
         ],
         "absorptionComplete": [
@@ -89,15 +89,15 @@
       }},
       "enemySapientPredator": {
         "oral": {
-          "action": [],
-          "nearDigestion": [],
-          "digestionProgress": [],
-          "digestionComplete": [],
-          "absorptionComplete": [],
-          "escape": [],
-          "freed": ["{target.display} was freed due to {actor.display} being downed."],
-          "bellyRub": [],
-          "resist": ["{actor.display} failed to swallow {target.display}."],
+            "action": ["{actor.display} has swallowed {target.display}."],
+            "nearDigestion": ["{actor.display} moments away from digesting {target.display}."],
+            "digestionProgress": ["{actor.display} wobbles {actor.his} belly, anticipating how great it will feel to absorb {target.display}."],
+            "digestionComplete": ["{actor.display} shudders with satisfaction as {actor.he} finishes digesting {target.display}."],
+            "absorptionComplete": ["{Inside {actor.display}, nothing is left of {target.display}."],
+            "escape": ["{target.display} manages to claw {target.his} way back out of {actor.display}."],
+            "freed": ["{target.display} was freed due to {actor.display} being downed."],
+            "bellyRub": [],
+            "resist": ["{actor.display} failed to swallow {target.display}."],
           "regurgitated": ["{actor.display} realizes an ally is in {actor.his} {stomach} and quickly lets {target.him} out."]
         },
         "womb": {
@@ -139,12 +139,12 @@
         }},
         "enemyAnimalPredator": {
           "oral": {
-            "action": [],
-            "nearDigestion": [],
-            "digestionProgress": [],
-            "digestionComplete": [],
-            "absorptionComplete": [],
-            "escape": [],
+            "action": ["{actor.display} has swallowed {target.display}."],
+            "nearDigestion": ["{actor.display} moments away from digesting {target.display}."],
+            "digestionProgress": ["{actor.display} wobbles {actor.his} belly, anticipating how great it will feel to absorb {target.display}."],
+            "digestionComplete": ["{actor.display} shudders with satisfaction as {actor.he} finishes digesting {target.display}."],
+            "absorptionComplete": ["{Inside {actor.display}, nothing is left of {target.display}."],
+            "escape": ["{target.display} manages to claw {target.his} way back out of {actor.display}."],
             "freed": ["{target.display} was freed due to {actor.display} being downed."],
             "bellyRub": [],
             "resist": ["{actor.display} failed to swallow {target.display}."],

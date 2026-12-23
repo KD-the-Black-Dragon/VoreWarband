@@ -1,3 +1,9 @@
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-06: Add campaign difficulty selection and score display.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
 // Added by the VoreWar mercenary-company conversion fork.
 // 2026-11-09: Allow High Scores to read and validate archive records on a background worker (40E performance review).
 // 2026-11-09: Multiply reputation's contribution to ending scores by ten and version the formula.
@@ -15,31 +21,34 @@ using Newtonsoft.Json;
 internal sealed class CompanyScoreBreakdown
 {
     public int ReputationPoints;
+    public int GoldPoints;
     public int DaysPoints;
     public int MercenaryLossPenalty;
     public int LeaderDigestionPenalty;
     public double BeforeWipeoutMultiplier;
     public double WipeoutMultiplier;
+    public double DifficultyMultiplier;
     public double FinalScore;
 }
 
 internal static class CompanyScoring
 {
-    internal const string FormulaVersion = "40E-2";
+    internal const string FormulaVersion = "40E-4";
     internal static CompanyScoreBreakdown Calculate(CompanyCampaign state, bool companyWipedOut = false)
     {
         if (state == null) throw new ArgumentNullException("state");
         var score = new CompanyScoreBreakdown
         {
-            ReputationPoints = state.Reputation * 10,
+            GoldPoints = Math.Max(0, state.TotalGoldEarned - state.GoldFromItemSales),
             DaysPoints = Math.Min(100, Math.Max(0, state.ElapsedDays)),
             MercenaryLossPenalty = -10 * (state.Memorial == null ? 0 : state.Memorial.Count),
             LeaderDigestionPenalty = -20 * Math.Max(0, state.LeaderDigestions),
-            WipeoutMultiplier = companyWipedOut ? .9 : 1.0
+            WipeoutMultiplier = companyWipedOut ? .9 : 1.0,
+            DifficultyMultiplier = state.Difficulty == CompanyDifficulty.Easier ? .7 : state.Difficulty == CompanyDifficulty.Harder ? 1.1 : 1.0
         };
-        score.BeforeWipeoutMultiplier = score.ReputationPoints + score.DaysPoints +
+        score.BeforeWipeoutMultiplier = score.GoldPoints + score.DaysPoints +
             score.MercenaryLossPenalty + score.LeaderDigestionPenalty;
-        score.FinalScore = score.BeforeWipeoutMultiplier * score.WipeoutMultiplier;
+        score.FinalScore = score.BeforeWipeoutMultiplier * score.WipeoutMultiplier * score.DifficultyMultiplier;
         return score;
     }
 }
@@ -58,6 +67,7 @@ internal sealed class CompanyHistoryRecord
     public string CampaignId, EndingId, CompanyName, LeaderName, EndReason, EndingKind, BalanceRevision, ScoreFormulaVersion;
     public int Day, Reputation, TotalGoldEarned, MercenariesHired, MercenariesLost, ContractsCompleted, EnemiesDefeated, LeaderDigestions;
     public bool Ironman, DeveloperBalance, CompanyWipedOut;
+    public CompanyDifficulty Difficulty;
     public CompanyScoreBreakdown Score;
     public CompanyHistoryMemorial[] Memorial;
 
@@ -83,6 +93,7 @@ internal sealed class CompanyHistoryRecord
             EnemiesDefeated = state.EnemiesDefeated,
             LeaderDigestions = Math.Max(0, state.LeaderDigestions),
             Ironman = state.Ironman,
+            Difficulty = state.Difficulty,
             DeveloperBalance = state.DeveloperBalance,
             CompanyWipedOut = wipedOut,
             Score = CompanyScoring.Calculate(state, wipedOut),

@@ -1,4 +1,10 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-01: Preview and end temporary trainer abilities.
+// 2026-11-30: Preview weapon abilities with their actual pre-armor damage scaling.
+// 2026-11-30: Preview weapon ability accuracy using the underlying attack.
+// 2026-11-29: Cancel selected tactical commands on right-click or Escape.
+// 2026-11-29: Block entering spell targeting when an enemy is adjacent.
+// 2026-11-30: Deploy spell-focused units and dual-weapon fighters according to their combat role.
 // 2026-11-28: Pass each side to compact initial deployment placement.
 // 2026-11-28: Reflect the adjacent-enemy ranged restriction in attack previews.
 // 2026-11-23: Track and persist two summon casts per side per battle.
@@ -530,7 +536,7 @@ public class TacticalMode : SceneBase
         AttackerLeader = armies[0].LeaderIfInArmy();
         for (int i = 0; i < armies[0].Units.Count; i++)
         {
-            Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.upper, armies[0].Units[i].GetBestRanged() == null, armies[0].Side), armies[0].Units[i]);
+            Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.upper, TacticalUtilities.IsFrontline(armies[0].Units[i]), armies[0].Side), armies[0].Units[i]);
             units.Add(unit);
             unit.Unit.Side = armies[0].Side;
 			unit.InSight = true; // All units visible by default, for daytime
@@ -542,7 +548,7 @@ public class TacticalMode : SceneBase
             DefenderLeader = armies[1].LeaderIfInArmy();
             for (int i = 0; i < armies[1].Units.Count; i++)
             {
-                Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.lower, armies[1].Units[i].GetBestRanged() == null, defenderSide), armies[1].Units[i]);
+                Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.lower, TacticalUtilities.IsFrontline(armies[1].Units[i]), defenderSide), armies[1].Units[i]);
                 units.Add(unit);
                 unit.Unit.Side = defenderSide;
 				unit.InSight = true; //All units visible by default, for daytime
@@ -554,7 +560,7 @@ public class TacticalMode : SceneBase
         {
             for (int i = 0; i < grabbedGarrison.Count; i++)
             {
-                Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.lower, grabbedGarrison[i].GetBestRanged() == null, defenderSide), grabbedGarrison[i]);
+                Actor_Unit unit = new Actor_Unit(mapGen.RandomActorPosition(tiles, BlockedTile, units, TacticalMapGenerator.SpawnLocation.lower, TacticalUtilities.IsFrontline(grabbedGarrison[i]), defenderSide), grabbedGarrison[i]);
                 units.Add(unit);
                 unit.Unit.Side = defenderSide;
 				unit.InSight = true; //All units visible by default, for daytime
@@ -2251,7 +2257,9 @@ public class TacticalMode : SceneBase
                 spellDamage = target.PreviewSpellDamage(actor, damageSpell.Damage(actor, target), damageSpell.DamageType);
             }
              
-            float magicChance = CurrentSpell.Resistable ? target.GetMagicChance(actor, CurrentSpell) : 1;
+            float magicChance = CurrentSpell.HitChance(actor, target);
+            if (CurrentSpell.IsWeaponAbility)
+                spellDamage = actor.PreviewWeaponDamageAgainstTarget(target, CurrentSpell.SpellType == SpellTypes.CalledShot, CurrentSpell.SpellType == SpellTypes.Push ? .75f : 1f);
 
             if (CurrentSpell == SpellList.Maw || CurrentSpell == SpellList.GateMaw)
                 magicChance *= target.GetDevourChance(actor, skillBoost: actor.Unit.GetStat(Stat.Mind));
@@ -2646,7 +2654,7 @@ public class TacticalMode : SceneBase
     internal void SetMagicMode(Spell spell)
     {
         if (battleFinished || SelectedUnit != null && SelectedUnit.Surrendered) return;
-        if (ButtonsInteractable && spell != null && SelectedUnit != null && SelectedUnit.Targetable && SelectedUnit.Movement > 0)
+        if (ButtonsInteractable && spell != null && SelectedUnit != null && SelectedUnit.Targetable && SelectedUnit.Movement > 0 && spell.CanCastFrom(SelectedUnit, SelectedUnit.Position))
         {
             CurrentSpell = spell;
             ActionMode = 6;
@@ -3212,7 +3220,18 @@ public class TacticalMode : SceneBase
             else if (CurrentSpell?.AreaOfEffect > 0)
                 UpdateAreaOfEffectGrid(mouseLocation);
 
-            if (CurrentSpell is DamageSpell spell)
+            if (CurrentSpell != null && CurrentSpell.IsWeaponAbility)
+            {
+                foreach (var target in units.Where(u => u != null && u.Targetable && u.Position.GetDistance(mouseLocation) < 1))
+                {
+                    bool ranged = CurrentSpell.IsRangedWeaponAbility;
+                    float multiplier = CurrentSpell.SpellType == SpellTypes.Push ? .75f : CurrentSpell.SpellType == SpellTypes.GutPunch || CurrentSpell.SpellType == SpellTypes.PinDown ? .8f : 1f;
+                    int damage = SelectedUnit.PreviewWeaponDamageAgainstTarget(target, ranged, multiplier);
+                    target.UnitSprite.ShowDamagedHealthBar(target, damage);
+                    StatusUI.HitRate.text = Math.Round(CurrentSpell.HitChance(SelectedUnit, target) * 100, 1) + "%\n-" + damage;
+                }
+            }
+            else if (CurrentSpell is DamageSpell spell)
             {
                 if (spell.AreaOfEffect == 0 && spell.AOEType == AreaOfEffectType.Full)
                 {
@@ -3855,6 +3874,8 @@ public class TacticalMode : SceneBase
         RightClickMenu.CloseAll();
         if (State.TutorialMode && State.GameManager.TutorialScript.step < 6)
             return;
+        foreach (var unitActor in units.Where(a => a != null && a.Unit != null))
+            unitActor.Unit.StatusEffects.RemoveAll(effect => effect.Type == StatusEffectType.Rushing);
         ActionMode = 0;
         SelectedUnit = null;
         SkipUI.gameObject.SetActive(false);
@@ -4132,7 +4153,7 @@ public class TacticalMode : SceneBase
                     !actor.Fled && !actor.Unit.IsDead && actor.Position.x == key.Key.x && actor.Position.y == key.Key.y).ToArray();
                 foreach (var actor in occupants)
                 {
-                    int damage = Mathf.RoundToInt(key.Value.Strength * actor.Unit.TraitBoosts.FireDamageTaken);
+                    int damage = Mathf.RoundToInt(key.Value.Strength * actor.Unit.TraitBoosts.FireDamageTaken * CompanyBattleSession.BossDamageMultiplier(key.Value.Source, actor.Unit));
                     if (actor.Damage(damage, true, canCauseInjury: false))
                         Log.RegisterMiscellaneous($"<b>{actor.Unit.Name}</b> took <color=red>{damage}</color> points of fire damage");
                 }
@@ -4166,6 +4187,15 @@ public class TacticalMode : SceneBase
         }
         if (State.GameManager.StatScreen.gameObject.activeSelf)
             return;
+        // Consume the input before menu or map handling, including clicks over UI.
+        if (ActionMode != 0 && (IsPlayerTurn || PseudoTurn) && queuedPath == null && !Opportunities.Busy &&
+            (Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(1) || Input.GetButtonDown("Cancel")))
+        {
+            ActionMode = 0;
+            currentPathDestination = null;
+            RightClickMenu.CloseAll();
+            return;
+        }
         if (DirtyPack)
             UpdateAreaTraits();
         if (Input.GetButtonDown("Menu"))
@@ -4191,10 +4221,6 @@ public class TacticalMode : SceneBase
             UndoMovement();
         }
 
-        if (Input.GetButtonDown("Menu"))
-        {
-            State.GameManager.OpenMenu();
-        }
         if (Input.GetButtonDown("Quicksave"))
         {
             CompanySaveMenu.QuickSave();

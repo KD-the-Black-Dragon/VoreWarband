@@ -1,4 +1,5 @@
 // Added by this fork for the VoreWar mercenary-company conversion.
+// 2026-12-22: Generate a slightly narrower map with closer towns.
 // 2026-11-12: Name new campaign towns from the editable shared StreamingAssets list.
 // 2026-11-05: Target five-day town journeys with a short six-town road circuit and two real exits per town (spec 37).
 // 2026-11-05: Compact six-zone placement, bottom-center start, cleared roads and village farms (spec 36).
@@ -11,7 +12,7 @@ using System.Linq;
 
 internal static class CompanyWorldGeneration
 {
-    internal const int Width = 120, Height = 80, TownCount = 6, MaximumDimension = 256;
+    internal const int Width = 114, Height = 80, TownCount = 6, MaximumDimension = 256;
 
     internal static void Generate(CompanyCampaign state)
     {
@@ -29,8 +30,8 @@ internal static class CompanyWorldGeneration
         }
         // Map rows increase downward. Zone4 is the bottom-center starting zone.
         int[] zones = { 4, 0, 1, 2, 3, 5 };
-        int[] columns = { Width / 2 - 30 + state.Next(5) - 2, Width / 2 + state.Next(5) - 2, Width / 2 + 30 + state.Next(5) - 2 };
-        int[] rows = { Height / 2 - 15 + state.Next(5) - 2, Height / 2 + 15 + state.Next(5) - 2 };
+        int[] columns = { Width / 2 - 27 + state.Next(5) - 2, Width / 2 + state.Next(5) - 2, Width / 2 + 27 + state.Next(5) - 2 };
+        int[] rows = { Height / 2 - 13 + state.Next(5) - 2, Height / 2 + 14 + state.Next(5) - 2 };
         for (int i = 0; i < TownCount; i++)
         {
             int column = zones[i] % 3, row = zones[i] / 3;
@@ -117,7 +118,7 @@ internal static class CompanyWorldGeneration
         if (!horizontal && x != endX) throw new InvalidOperationException("Road endpoints must share a row or column.");
         int length = Math.Abs(endX - x) + Math.Abs(endY - y);
         // Favor short journeys over terrain detours. A gentle outward bend adds exactly two moves.
-        bool bend = length < 28 || (length <= 32 && state.Next(2) == 0);
+        bool bend = length < 25 || (length <= 29 && state.Next(2) == 0);
         if (bend)
         {
             int direction = Math.Sign(horizontal ? endX - x : endY - y);

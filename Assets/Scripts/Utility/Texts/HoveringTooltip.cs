@@ -1,4 +1,11 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-04: Display the Immortal leader’s actual base AP.
+// 2026-12-01: Simplify approved campaign trait hover descriptions.
+// 2026-12-01: Describe the temporary health granted by Taste for Blood.
+// 2026-12-01: Describe trainer ability effects.
+// 2026-11-30: Describe the reusable Glue Bomb cooldown and current prey-weight effects.
+// 2026-11-29: Describe ranged weapon deflection.
+// 2026-11-29: Explain temporary Opossum downing and recovery.
 // 2026-11-28: Describe the revised Opossum health threshold.
 // 2026-11-28: Resolve multiword trait names in hover tooltips.
 // 2026-11-25: Explain injuries when their names are hovered.
@@ -212,7 +219,7 @@ public class HoveringTooltip : MonoBehaviour
             foreach (var active in WarbandStats.Active)
                 if (words[2] == WarbandStats.ShortName(active) || words[2] == WarbandStats.Name(active))
                     return WarbandStats.Description(active) + "\n" + StatData(active) +
-                        (active == Stat.Agility ? "\nBase AP: " + unit.SpeciesSettings.GetBaseAP(unit.Race) : "");
+                        (active == Stat.Agility ? "\nBase AP: " + (unit.HasTrait(Traits.VersatileLeader) ? 3 : unit.SpeciesSettings.GetBaseAP(unit.Race)) : "");
         string STRDef = $"Affects melee accuracy and damage; lesser impact on health, vore defense, and vore escape\n{StatData(Stat.Strength)}";
         string DEXDef = $"Affects ranged accuracy and damage; lesser effect on vore escape\n{StatData(Stat.Dexterity)}";
         string VORDef = $"Affects vore odds and stomach capacity; lesser impact on resisting prey escape and digestion damage inflicted\n{StatData(Stat.Voracity)}";
@@ -308,8 +315,20 @@ public class HoveringTooltip : MonoBehaviour
             {
                 switch (effectType)
                 {
+                    case StatusEffectType.GutPunched:
+                        return "Captives have a 15% higher escape chance.";
+                    case StatusEffectType.Defending:
+                        return "Incoming damage is reduced by 50% until the next turn.";
+                    case StatusEffectType.Rushing:
+                        return "Immune to opportunity attacks this turn.";
+                    case StatusEffectType.PinnedDown:
+                        return "Loses 1 AP next turn, to a minimum of 1.";
+                    case StatusEffectType.Suppressed:
+                        return "Ranged and magic accuracy reduced by 15%.";
                     case StatusEffectType.Shielded:
                         return $"(Spell) Unit has resistance against incoming damage\nTurns Remaining: {effect.Duration}";
+                    case StatusEffectType.Deflect:
+                        return $"Ranged weapon damage reduced by 35%.\nTurns Remaining: {effect.Duration}";
                     case StatusEffectType.Mending:
                         return $"(Spell) Unit heals a medium amount every turn.\nTurns Remaining: {effect.Duration}";
                     case StatusEffectType.Fast:
@@ -599,7 +618,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.Pounce:
                 return "Spend at least 2 AP to jump next to a target 2–4 tiles away and attack or vore it.";
             case Traits.Biter:
-                return "A failed vore attack will result in an attack attempt with a weak melee weapon";
+                return "A failed vore attempt triggers a weak melee attack.";
             case Traits.Pathfinder:
                 return "Passes through all terrain at a movement cost of 1.\nMore than half of the army has to have this trait to have an effect";
             case Traits.AstralCall:
@@ -607,7 +626,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.TentacleHarassment:
                 return "Shifting tentacles distract and harass opponents within 1 tile.\nLowers enemy stats by a small amount  (8%)";
             case Traits.BornToMove:
-                return "Experienced at carrying extra weight.\nUnit suffers no defense penalty and no movement penalty from units it is carrying.";
+                return "Reduces the evasion penalty from carrying prey.";
             case Traits.Resourceful:
                 return "Unit has an additional item slot";
             case Traits.ForcefulBlow:
@@ -675,9 +694,9 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.InfiniteAssimilation:
                 return "Upon finishing absorption of an enemy unit, will take a random trait from them that the unit doesn't currently have. This version has no cap, so it can be a little bit of a text mess. Transferable via Endosoma.\n(Cheat Trait)";
             case Traits.GlueBomb:
-                return "Once per battle, apply Glue to a 3×3 area. Glued units move slowly.";
+                return "Apply Glue to a 3×3 area. Glued units move slowly. Cooldown: 6 turns.";
             case Traits.TasteForBlood:
-                return "Digesting an enemy grants one random positive combat effect for 5 turns.";
+                return "Digesting an enemy grants temporary HP equal to 25% of maximum HP.";
             case Traits.PleasurableTouch:
                 return "This unit's belly rub actions are more effective on others (doubled effect).";
             case Traits.PoisonSpit:
@@ -687,7 +706,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.DigestionRebirth:
                 return "When a unit finishes digesting someone, there's a 50% chance they will then convert to the predator's side and change race to the predator's race, and be healed to half of their max life.  Can't convert leaders, summons, or units with saved copies.\n(Cheat Trait)";
             case Traits.SenseWeakness:
-                return "Unit does more melee/ranged damage against targets with less health, and also increases for every negative status effect the target has.";
+                return "Weapon attacks deal more damage against wounded or debuffed targets.";
             case Traits.BladeDance:
                 return "Gain a stack on each melee hit and lose one when hit in melee. Each stack grants +2 STR and +1 AGI.";
             case Traits.EssenceAbsorption:
@@ -707,7 +726,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.VenomShock:
                 return "Gives this unit significantly increased melee damage and vore odds against targets who are poisoned.";
             case Traits.Tenacious:
-                return "Gain a stack when hit or when an attack misses. Lose five stacks when hitting or voring an enemy. Each stack grants +10% STR, AGI, and VOR.";
+                return "Gain +10% STR, AGI, and VOR per stack. Gain a stack when hit or missing; lose five when hitting or voring an enemy.";
             case Traits.PredConverter:
                 return "This unit will always convert unbirthed prey to their side upon full digestion regardless of KuroTenko settings, putting this together with PredRebirther or PredGusher on same unit is not recommended";
             case Traits.PredRebirther:
@@ -825,9 +844,9 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.SwiftStrike:
                 return "Unit deals up 1% more weapon damage per agility it has over it's target, up to 25%, tripled when using light weapons.";
             case Traits.Timid:
-                return "Unit is shaken if the turn ends and there are more enemies than allies are nearby. (This unit counts as it's own ally)";
+                return "Becomes shaken when outnumbered by nearby enemies at the end of its turn.";
             case Traits.Cowardly:
-                return "At 50% HP or less, may become downed after taking damage. The chance increases as HP falls.";
+                return "At half HP or less, damage may cause the unit to become downed for three turns.";
             case Traits.TurnCoat:
                 return "Unit has a chance based on it's missing health to change sides.";
             case Traits.MagicSynthesis:
@@ -865,7 +884,7 @@ public class HoveringTooltip : MonoBehaviour
             case Traits.Juggernaut:
                 return "Unit's stats are increased by 100%, but it skips every other turn and receives no AP on those turns.";
             case Traits.PoorConstitution:
-                return "When attacked in melee, unit has a 10% chance to be afflicted with sleep for 2 turns";
+                return "When damaged by melee attacks, this unit has a 10% chance to be put to sleep for 2 turns.";
             case Traits.IntrusiveAppetite:
                 return "At the start of each turn, this unit has a 10% chance to spend MP and attempt to eat a random adjacent unit.";
             case Traits.ExtraNutritious:

@@ -1,4 +1,13 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-19: Update treatment, contract and hand-injury guidance.
+// 2026-12-18: Describe five-member deployment and optional leader reserve.
+// 2026-12-11: Update battered and mangled injury recovery times.
+// 2026-12-07: Explain escalating injuries to an already injured body part.
+// 2026-12-07: Update campaign size, injury and recovery guidance.
+// 2026-12-03: Update ordinary campaign recovery guidance.
+// 2026-12-01: Explain level-scaled vore XP.
+// 2026-12-01: Explain company catch-up XP.
+// 2026-11-29: Reflect removal of HP recovery from absorption.
 // 2026-11-28: Explain the revised multi-grade graze system.
 // 2026-11-27: Explain natural voracity growth during campaign level-ups.
 // 2026-11-12: Record current town treatment details in Help.
@@ -52,7 +61,7 @@ Tactical battles take no campaign days. Moving to a contract target opens final 
 
 Each town has a small separate recruit pool that refreshes over time. Higher company reputation allows more and stronger candidates. Species talents affect roles, but any sapient recruit can develop in any direction. Appearance is fixed; ordinary members may be nicknamed. The leader's creation choices remain fixed.
 
-There is no fixed company roster cap. Each campaign battle allows up to eight active members; reserves stay out, and the leader always deploys. Wages are the main growth constraint and include rations/upkeep in the fiction. Active and reserve members both draw wages, including when injured. Mark reserves from Company or final deployment.
+There is no fixed company roster cap. Each campaign battle allows up to five active members, including at least one combatant. Any member, including the leader, may remain in reserve. Wages are the main growth constraint and include rations/upkeep in the fiction. Active and reserve members both draw wages, including when injured. Mark reserves from Company or final deployment.
 
 Wages are paid in advance every seven days, first due seven days after campaign start. Midweek hiring costs a prorated advance through the next payday, plus any old debt. Quoted weekly wages rise with level. Before choosing a level-up, review the next weekly wage and company total. The increase starts at the next regular payday, with no midweek top-up.
 
@@ -103,7 +112,7 @@ The retained vore/digestion mechanics remain central to combat. Health, stats, s
 
 A downed or contained character is still alive. Permanent characters are only removed by actual completed digestion; collateral damage cannot permanently kill a downed member. The battle continues to resolve those fates rather than inventing off-screen losses.
 
-Grey temporary HP absorbs damage first and disappears after battle. Retained spells/traits normally grant temporary healing. Retained vore recovery raises lasting HP and survives battle end. Surviving critically hurt characters return with a modest HP baseline, currently 15%, and keep their injuries.
+Grey temporary HP absorbs damage first and disappears after battle. Retained spells/traits normally grant temporary healing. Absorbing prey does not restore HP. Surviving downed characters return with 1 HP and keep their injuries.
 
 Digested non-leaders are permanently lost and recorded in the memorial. A digested leader can use the optional unique revival service if the company still has survivors: results/rewards first, then a nearest-town cutscene, fee 20 gold per leader level, full health and no remaining injuries. No campaign day passes. If gold is insufficient it falls to zero; revival creates no extra debt. With revival disabled, leader digestion ends the campaign immediately. Losing the whole company also ends it.";
 
@@ -116,6 +125,10 @@ Current cumulative XP thresholds without trait modifiers are 20, 56, 121, 238, 4
 Contract completion awards participants challenge-scaled XP; reserves receive no participation award. Actions against weaker enemies give veterans much less XP. Repeating easy contracts is progressively less useful for development and their small payouts may not cover veteran wages.
 
 All healthy current members gain a little daily sparring XP, active or reserve. Healthy means lasting HP at its healing ceiling with no recovering temporary injury after daily recovery; old injuries alone do not prevent sparring. Sparring does not pick a level-up improvement for you. Wages rise with actual level.
+
+Members whose earned level is well below the company average gain additional XP. The average includes the leader and reserves, and earned levels count even if a level-up choice is pending.
+
+Swallowing and digesting opponents gives XP based on the predator's next level. The percentage falls as the predator gains levels, with a minimum of 5% for swallowing and 5% for digestion. A target swallowed at 0 HP gives half XP; prey escaping removes the XP awarded for swallowing.
 
 These values are provisional and may be tuned after integrated playtesting.";
 
@@ -135,9 +148,9 @@ Normal maximum HP comes from base STR and explicit HP modifiers. Combat STR bonu
 
 Below 75% / 50% / 25% of normal maximum HP, Light / Moderate / Severe Damage reduces all four combat stats by 10% / 20% / 30%. Temporary HP counts immediately. The condition returns if temporary HP expires and lasting HP is still low.
 
-Grazes never cause body-part injuries. Other damage must remove lasting HP equal to at least 10% of normal maximum HP before it can cause one. Larger hits carry greater risk. Armor reduces injury risk for its covered parts. Neither 1 HP nor downing guarantees an injury. New injuries appear in the battle log and as tactical popup text.
+Grazes never cause body-part injuries. Other damage must remove lasting HP equal to at least 5% of normal maximum HP before it can cause one. Larger hits carry greater risk. Armor reduces injury risk for its covered parts. An injured area is more vulnerable to further injury: scratches can worsen into bruises, then battered and mangled injuries. New injuries appear in the battle log and post-battle results.
 
-Bruised / Battered / Mangled injuries take 5 / 14 / 28 calendar days before treatment. Head, Arm, Abdomen and Leg reduce INT, STR, VOR and AGI by 20% / 40% / 60%. Eyes reduce melee, ranged, magic and vore accuracy by 10 / 20 / 30 percentage points. Hands reduce weapon and spell damage by 1 / 2 / 4. Knees reduce AP by 1 / 2 / 3, never below 1.
+Bruised / Battered / Mangled injuries take 5 / 8 / 12 calendar days before treatment. Head, Arm, Abdomen and Leg reduce INT, STR, VOR and AGI by 20% / 40% / 60%. Eyes reduce melee, ranged, magic and vore accuracy by 10 / 20 / 30 percentage points. Hands reduce weapon and spell damage by 10% / 20% / 30%, with minimum reductions of 1 / 2 / 4. Knees reduce AP by 1 / 2 / 3, never below 1.
 
 Chest injuries limit healing to 90% / 80% / 70% of normal maximum HP. Existing HP is not removed. The normal maximum remains the denominator for damage conditions. Shortened Breath adds another 5% / 10% / 15% reduction to that healing ceiling.
 
@@ -145,9 +158,9 @@ Bruised injuries leave no permanent complication. Battered injuries have a 33% c
 
 Old Head/Arm/Abdomen/Leg injuries reduce their associated stat by 10% / 15% / 20%. Blurred Vision reduces all four attack accuracies by 5 / 10 / 15 percentage points; Weak Grip reduces weapon/spell damage by 1 / 2 / 3; Weak Knees reduce AP by 1 / 2 / 3 (minimum 1). Temporary and old penalties add together.
 
-Each campaign day begins recovery with a 5% complication chance for Moderate Damage, or 10% for Severe Damage. Complications can affect Head, Eyes, Arm, Hand, Chest, Abdomen or Leg, or cause Poor Focus, Dulled Instincts, Sluggish Recovery or Sensitive Stomach. Knees are excluded from this daily pool. Poor Focus reduces maximum mana by 5% / 10% / 15%; Dulled Instincts reduce critical chance by 5 / 10 / 15 percentage points. Sluggish Recovery removes 1 / 2 / 3 daily HP recovery, with a minimum of 1. Sensitive Stomach adds 5 / 10 / 15 percentage points to swallowed enemies' escape chances.
+Each campaign day begins recovery with a 20% complication chance for Moderate Damage, or 85% for Severe Damage, until a complication occurs or the condition improves. Complications can affect Head, Eyes, Arm, Hand, Chest, Abdomen or Leg, or cause Poor Focus, Dulled Instincts, Sluggish Recovery or Sensitive Stomach. Knees are excluded from this daily pool. Poor Focus reduces maximum mana by 5% / 10% / 15%; Dulled Instincts reduce critical chance by 5 / 10 / 15 percentage points. Sluggish Recovery removes 1 / 2 / 3 daily HP recovery, with a minimum of 1. Sensitive Stomach adds 5 / 10 / 15 percentage points to swallowed enemies' escape chances.
 
-Every calendar day advances injury recovery by one day, whether traveling or resting. Daily HP recovery is 10% normally, 20% while resting in the field, 30% while resting in town (rounded up, before Sluggish Recovery). Surviving contract targets recover 10% daily. Mana recovers 60% daily. Healthy members can spar at their lasting healing ceiling with no recovering injuries.
+Every calendar day advances injury recovery by one day, whether traveling or resting. Daily HP recovery is 2.5% normally, 10% while resting in the field, 15% while resting in town (rounded up, before Sluggish Recovery). Surviving contract targets recover 10% daily. Mana recovers 60% daily. Members at their healing ceiling can spar if they have no injuries more serious than scratches.
 
 Town treatment costs 10 gold per injured member, shortens each untreated temporary injury by 2 days and lowers its complication risk. Each injury can be treated once, and at least one recovery day remains. Treatment does not instantly refill HP or cure old injuries. Inspect Company > Manage > Injuries / recovery for current penalties and recovery.";
 
@@ -157,7 +170,7 @@ Accept work in a discovered town. Each town has a limited local offer pool that 
 
 Ratings are numeric fixed enemy-power budgets, independent of your company size. Rosters are generated from units, levels, traits and equipment within a tight power range. Inspect the generated enemy roster before committing. Taking a contract marks the exact target tile even under fog.
 
-Defeat the target before its generous deadline, currently 30 days after acceptance. Actual digested or fleeing enemies count as defeated; casualties do not respawn on a retry. A surviving target remains available until the deadline, recovering over time.
+Defeat the target within seven days after acceptance. Actual digested or fleeing enemies count as defeated; casualties do not respawn on a retry. A surviving target remains available until the deadline, recovering over time.
 
 Completion automatically grants the quoted gold and reputation; no return trip is required. Abandoning and expiry have the same difficulty-scaled reputation penalty and remove the map target. Reputation is a visible company-wide number, changes only through contract outcomes and improves access to contracts/recruits. It does not decay just for waiting.";
 

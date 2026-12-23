@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-12-04: Replace save pagination with a virtualized scrollable list.
 // 2026-11-13: Prepare the empty save browser at startup without reading save files.
 // 2026-11-13: Keep save-selection controls stable and outline the selected entry.
 // 2026-11-06: Load summary catalogs in the background and reuse them while paging/hovering.
@@ -26,7 +27,10 @@ internal sealed class CompanySaveMenu : MonoBehaviour
     InputField nameField;
     string saveName = "Manual save";
     bool returnToMenu, confirming, preparedEmpty;
-    int page;
+    ScrollRect saveScroll;
+    readonly Button[] saveRows = new Button[10];
+    readonly CompanySaveSlots.Entry[] visibleEntries = new CompanySaveSlots.Entry[10];
+    readonly GameObject[] saveFrames = new GameObject[10];
     Task<List<CompanySaveSlots.Entry>> catalog;
     Task<string> saving;
     string catalogError;
@@ -47,7 +51,7 @@ internal sealed class CompanySaveMenu : MonoBehaviour
         instance.view = State.GameManager.CompanyBattle == null ? owner : State.GameManager.CompanyBattle.View;
         instance.returnToMenu = State.GameManager.Menu.UIPanel.activeSelf;
         State.GameManager.Menu.UIPanel.SetActive(false);
-        instance.page = 0; instance.selected = null; instance.BeginCatalog();
+        instance.selected = null; instance.BeginCatalog();
     }
     CompanyCampaign Current => State.GameManager.CompanyBattle != null ? State.GameManager.CompanyBattle.Campaign : view != null && view.HasActiveCompany ? view.Campaign : null;
     bool CanSave => Current != null && !Current.Ironman && !Current.Ended && (!Current.InBattle || State.GameManager.TacticalMode.CanSaveCompanyBattle);
@@ -105,35 +109,11 @@ internal sealed class CompanySaveMenu : MonoBehaviour
         selectionFrames.Clear();
         if (selected != null) selected = entries.FirstOrDefault(e => e.Path == selected.Path);
         if (selected == null) selected = entries.FirstOrDefault();
-        page = Mathf.Clamp(page, 0, Math.Max(0, (entries.Count - 1) / 8));
         Label("Save / Load Game", 24, 18, 1090, 40, 28);
         Label(Current == null ? "Choose a saved game." : Current.Ironman ? "Ironman: autosaves only. The latest valid save is restored automatically." : "Save the current company or load another saved game.", 24, 66, 1090, 40, 17);
         preview = Label("", 680, 126, 430, 350, 19);
         RefreshPreview();
-        for (int i = page * 8; i < Math.Min(entries.Count, page * 8 + 8); i++)
-        {
-            var entry = entries[i];
-            string leader = entry.Summary.Leader;
-            var button = Button(entry.Name + " — " + leader + " — Day " + entry.Summary.Day + (entry.Summary.Kind == 3 ? "" : " [Autosave]"), 24, 122 + (i % 8) * 48, 620, 42, () =>
-            { SelectEntry(entry); });
-            FitSaveCaption(button);
-            var frame = UITheme.Node("Selected save", button.transform);
-            UITheme.Stretch(frame.GetComponent<RectTransform>());
-            var gold = new Color32(255, 215, 70, 255);
-            SelectionEdge(frame.transform, 0, 0, 620, 2, gold);
-            SelectionEdge(frame.transform, 0, 40, 620, 2, gold);
-            SelectionEdge(frame.transform, 0, 2, 2, 38, gold);
-            SelectionEdge(frame.transform, 618, 2, 2, 38, gold);
-            frame.SetActive(selected != null && selected.Path == entry.Path);
-            selectionFrames[entry.Path] = frame;
-            var trigger = button.gameObject.AddComponent<EventTrigger>();
-            var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
-            enter.callback.AddListener(_ => preview.text = entry.Name + "\n\n" + entry.Details); trigger.triggers.Add(enter);
-            var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
-            exit.callback.AddListener(_ => RefreshPreview()); trigger.triggers.Add(exit);
-        }
-        Button("Previous", 24, 520, 140, 38, () => { page--; Render(); }, page > 0);
-        Button("Next", 176, 520, 140, 38, () => { page++; Render(); }, (page + 1) * 8 < entries.Count);
+        BuildSaveList();
         Button("Load", 680, 500, 200, 44, () => Confirm("Load this saved game? Unsaved progress will be replaced.", "Load", () =>
         {
             string path = selected.Path;
@@ -163,6 +143,63 @@ internal sealed class CompanySaveMenu : MonoBehaviour
         Button("Save", 464, 596, 180, 38, Save, CanSave && saving == null);
         Button("Close", 896, 596, 200, 38, () => Close(true));
         status = Label(saving != null ? "Saving…" : catalog != null ? "Reading saved games…" : catalogError != null ? catalogError : entries.Count == 0 ? "No saved games yet." : "Select a save or hover over it to view company progress.", 24, 650, 1072, 36, 16);
+    }
+    void BuildSaveList()
+    {
+        var viewport = UITheme.Node("Save list", panel.transform);
+        UITheme.Place(viewport.GetComponent<RectTransform>(), 24, 122, 635, 390);
+        UITheme.Surface(viewport, new Color(0, 0, 0, 0)); viewport.AddComponent<RectMask2D>();
+        saveScroll = viewport.AddComponent<ScrollRect>(); saveScroll.viewport = viewport.GetComponent<RectTransform>();
+        saveScroll.horizontal = false; saveScroll.vertical = true; saveScroll.inertia = false;
+        saveScroll.movementType = ScrollRect.MovementType.Clamped; saveScroll.scrollSensitivity = 36;
+        var content = UITheme.Node("Save rows", viewport.transform);
+        UITheme.Place(content.GetComponent<RectTransform>(), 0, 0, 620, Mathf.Max(390, entries.Count * 45));
+        saveScroll.content = content.GetComponent<RectTransform>();
+        var track = UITheme.Node("Save scrollbar", panel.transform);
+        UITheme.Place(track.GetComponent<RectTransform>(), 650, 122, 12, 390); UITheme.Surface(track, UITheme.Background);
+        var handle = UITheme.Node("Handle", track.transform); UITheme.Stretch(handle.GetComponent<RectTransform>());
+        var bar = track.AddComponent<Scrollbar>(); bar.handleRect = handle.GetComponent<RectTransform>();
+        bar.targetGraphic = UITheme.Surface(handle, UITheme.Accent); bar.direction = Scrollbar.Direction.BottomToTop;
+        UITheme.StyleSelectable(bar); saveScroll.verticalScrollbar = bar;
+        saveScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+        for (int i = 0; i < saveRows.Length; i++)
+        {
+            int slot = i;
+            var button = Button("", 0, 0, 620, 40, () => { if (visibleEntries[slot] != null) SelectEntry(visibleEntries[slot]); });
+            button.transform.SetParent(content.transform, false);
+            var frame = UITheme.Node("Selected save", button.transform); UITheme.Stretch(frame.GetComponent<RectTransform>());
+            var gold = new Color32(255, 215, 70, 255);
+            SelectionEdge(frame.transform, 0, 0, 620, 2, gold); SelectionEdge(frame.transform, 0, 38, 620, 2, gold);
+            SelectionEdge(frame.transform, 0, 2, 2, 36, gold); SelectionEdge(frame.transform, 618, 2, 2, 36, gold);
+            saveRows[i] = button; saveFrames[i] = frame;
+            var trigger = button.gameObject.AddComponent<EventTrigger>();
+            var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+            enter.callback.AddListener(_ => { var entry = visibleEntries[slot]; if (entry != null) preview.text = entry.Name + "\n\n" + entry.Details; });
+            trigger.triggers.Add(enter);
+            var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+            exit.callback.AddListener(_ => RefreshPreview()); trigger.triggers.Add(exit);
+        }
+        saveScroll.onValueChanged.AddListener(_ => UpdateSaveRows());
+        saveScroll.verticalNormalizedPosition = 1;
+        UpdateSaveRows();
+    }
+    void UpdateSaveRows()
+    {
+        if (saveScroll == null || saveScroll.content == null) return;
+        int first = Math.Max(0, Math.Min(Math.Max(0, entries.Count - 1), (int)(saveScroll.content.anchoredPosition.y / 45)));
+        selectionFrames.Clear();
+        for (int i = 0; i < saveRows.Length; i++)
+        {
+            int index = first + i; var button = saveRows[i];
+            var entry = index < entries.Count ? entries[index] : null;
+            visibleEntries[i] = entry; button.gameObject.SetActive(entry != null);
+            if (entry == null) continue;
+            UITheme.Place(button.GetComponent<RectTransform>(), 0, index * 45, 620, 40);
+            button.GetComponentInChildren<Text>().text = entry.Name + " — " + entry.Summary.Leader + " — Day " + entry.Summary.Day + (entry.Summary.Kind == 3 ? "" : " [Autosave]");
+            FitSaveCaption(button);
+            saveFrames[i].SetActive(selected != null && selected.Path == entry.Path);
+            selectionFrames[entry.Path] = saveFrames[i];
+        }
     }
     void SelectEntry(CompanySaveSlots.Entry entry)
     {

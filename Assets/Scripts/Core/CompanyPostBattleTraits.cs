@@ -1,4 +1,9 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-12-19: Scale five-enemy events and weight recruit traits toward their combat role.
+// 2026-12-19: Require repeated opportunity attacks for the related event.
+// 2026-12-11: Keep scratches in battle summaries without counting them for injury events.
+// 2026-12-07: Preserve injury names for post-battle summaries.
+// 2026-11-30: Exclude previously selected recipients when resolving additional battle events.
 // 2026-11-28: Keep trait polarity and inborn classification independent of display spacing.
 // 2026-11-28: Classify animal carry and opportunity traits as inborn.
 // 2026-11-20: Keep combat specialties inborn when assigning or removing personal traits.
@@ -21,6 +26,7 @@ internal sealed class CompanyBattleEvidence
 {
     public int StartingMaxHealth;
     public int Injuries;
+    public List<string> InjuryNames = new List<string>();
     public int EscapesOrFreed;
     public int IncomingNormalAttacks;
     public int IncomingOpportunityAttacks;
@@ -61,7 +67,7 @@ internal sealed class CompanyBattleEvidence
     internal void RecordMagicDamage(int amount) { MagicDamage = SaturatingAdd(MagicDamage, amount); }
     internal void RecordDown(bool ranged, bool magic)
     { if (magic) MagicDowns++; else if (ranged) RangedDowns++; else MeleeDowns++; }
-    internal void RecordInjury() { Injuries++; }
+    internal void RecordInjury(string name, bool countsForEvent) { if (countsForEvent) Injuries++; if (InjuryNames == null) InjuryNames = new List<string>(); InjuryNames.Add(name); }
     internal void RecordEscape() { EscapesOrFreed++; }
     internal void RecordMana(int amount) { ManaSpent = SaturatingAdd(ManaSpent, amount); }
 
@@ -80,7 +86,7 @@ internal sealed class CompanyBattleEvidence
     internal static bool Same(CompanyBattleEvidence a, CompanyBattleEvidence b)
     {
         if (a == null || b == null) return a == b;
-        return a.StartingMaxHealth == b.StartingMaxHealth && a.Injuries == b.Injuries && a.EscapesOrFreed == b.EscapesOrFreed &&
+        return a.StartingMaxHealth == b.StartingMaxHealth && a.Injuries == b.Injuries && (a.InjuryNames ?? new List<string>()).SequenceEqual(b.InjuryNames ?? new List<string>()) && a.EscapesOrFreed == b.EscapesOrFreed &&
             a.IncomingNormalAttacks == b.IncomingNormalAttacks && a.IncomingOpportunityAttacks == b.IncomingOpportunityAttacks && a.DamageReceived == b.DamageReceived &&
             a.MeleeAttempts == b.MeleeAttempts && a.MeleeHits == b.MeleeHits && a.MeleeCriticals == b.MeleeCriticals && a.MeleeDamage == b.MeleeDamage && a.MeleeDowns == b.MeleeDowns &&
             a.RangedAttempts == b.RangedAttempts && a.RangedHits == b.RangedHits && a.RangedCriticals == b.RangedCriticals && a.RangedDamage == b.RangedDamage && a.RangedDowns == b.RangedDowns &&
@@ -151,10 +157,10 @@ internal static class CompanyPostBattleTraits
     static readonly HashSet<Traits> GrudgeTiers = new HashSet<Traits> { Traits.Grudge, Traits.GrudgeII, Traits.GrudgeIII };
     static readonly Traits[] GrudgeFamily = { Traits.Grudge, Traits.GrudgeII, Traits.GrudgeIII };
 
-    internal static CompanyPostBattleEvent Resolve(CompanyCampaign source, CompanyCampaign settled, IList<Actor_Unit> actors)
+    internal static CompanyPostBattleEvent Resolve(CompanyCampaign source, CompanyCampaign settled, IList<Actor_Unit> actors, ISet<string> excluded)
     {
         if (source == null || settled == null || source.Battle == null || source.Battle.EvidenceVersion != 1 ||
-            source.Battle.DeployedIds == null || source.Battle.DeployedIds.Length < 3 || actors == null || settled.Ended)
+            source.Battle.DeployedIds == null || source.Battle.DeployedIds.Length < 2 || actors == null || settled.Ended)
             return null; // Incomplete/older ledgers never invent past battle events.
 
         var participants = new List<Participant>();
@@ -183,6 +189,7 @@ internal static class CompanyPostBattleTraits
                 var occurrence = candidates[index]; candidates.RemoveAt(index);
                 var subjects = occurrence.SubjectId != null ? eligible.Where(p => p.Id == occurrence.SubjectId).ToList() :
                     occurrence.SubjectIds != null ? eligible.Where(p => occurrence.SubjectIds.Contains(p.Id)).ToList() : eligible.ToList();
+                if (excluded != null) subjects.RemoveAll(p => excluded.Contains(p.Id));
                 while (subjects.Count > 0)
                 {
                     Participant subject = ChooseFewerTraits(settled, subjects);
@@ -209,7 +216,7 @@ internal static class CompanyPostBattleTraits
     internal static CompanyPostBattleEvent ResolveLeaderGloryGrudge(CompanyCampaign source, CompanyCampaign settled, IList<Actor_Unit> actors)
     {
         if (source == null || settled == null || source.Battle == null || source.Battle.EvidenceVersion != 1 ||
-            source.Battle.DeployedIds == null || source.Battle.DeployedIds.Length < 3 || actors == null || settled.Ended || source.Battle.InitialEnemyCount < 6)
+            source.Battle.DeployedIds == null || source.Battle.DeployedIds.Length < 2 || actors == null || settled.Ended || source.Battle.InitialEnemyCount < 5)
             return null;
         var leader = source.Characters.FirstOrDefault(c => c.Id == source.LeaderId && source.Battle.DeployedIds.Contains(c.Id));
         var leaderActor = leader == null ? null : actors.FirstOrDefault(a => ReferenceEquals(a.Unit, leader.Unit));
@@ -272,7 +279,7 @@ internal static class CompanyPostBattleTraits
                     Add(result, 0, killer.Id, "digested the contract boss", DigestGood, DigestBad);
             }
         }
-        if (enemyCount >= 6)
+        if (enemyCount >= 5)
         {
             int highestDigestions = participants.Max(p => p.Source.Unit.EnemiesDigestedThisBattle);
             if (highestDigestions > enemyCount / 2)
@@ -296,10 +303,10 @@ internal static class CompanyPostBattleTraits
             Add(result, 0, p.Id, "was the last active company member standing and survived", LastGood, LastBad);
         foreach (var p in eligible.Where(p => p.Evidence.DamageReceived > p.Evidence.StartingMaxHealth && !p.Evidence.WasDowned))
             Add(result, 0, p.Id, "survived damage exceeding their normal maximum HP without being downed", SurvivalGood, SurvivalBad);
-        foreach (var p in eligible.Where(p => p.Evidence.IncomingOpportunityAttacks > p.Evidence.IncomingNormalAttacks && p.Evidence.IncomingOpportunityAttacks > 0))
+        foreach (var p in eligible.Where(p => p.Evidence.IncomingOpportunityAttacks > p.Evidence.IncomingNormalAttacks && p.Evidence.IncomingOpportunityAttacks >= 3))
             Add(result, 0, p.Id, "survived more incoming opportunity attacks than ordinary attacks", SurvivalGood, SurvivalBad);
 
-        if (enemyCount >= 6)
+        if (enemyCount >= 5)
         {
             foreach (var p in eligible.Where(p => p.Evidence.MeleeDowns + p.Evidence.RangedDowns + p.Evidence.MagicDowns > enemyCount / 2))
             {
@@ -369,17 +376,32 @@ internal static class CompanyPostBattleTraits
             .SelectMany(pool => pool).Distinct().Where(t => RecruitEligible(unit, t, CompanyTraitPolarity.Bad)).ToArray();
         var viableGood = good.Where(g => bad.Any(b => RecruitCompatible(g, b))).ToArray();
         if (viableGood.Length == 0) throw new InvalidOperationException("No compatible good and bad recruit traits are available.");
-        Traits first = viableGood[campaign.Next(viableGood.Length)];
+        Traits first = PickRecruitTrait(campaign, unit, viableGood);
         var viableBad = bad.Where(b => RecruitCompatible(first, b)).ToArray();
-        Traits second = viableBad[campaign.Next(viableBad.Length)];
+        Traits second = PickRecruitTrait(campaign, unit, viableBad);
         if (!unit.AddPermanentTrait(first) || !unit.AddPermanentTrait(second))
             throw new InvalidOperationException("Could not assign recruit traits.");
         if (thirdTrait)
         {
             var extra = good.Concat(bad).Where(t => RecruitEligible(unit, t, Polarity(t))).ToArray();
-            if (extra.Length > 0 && !unit.AddPermanentTrait(extra[campaign.Next(extra.Length)]))
+            if (extra.Length > 0 && !unit.AddPermanentTrait(PickRecruitTrait(campaign, unit, extra)))
                 throw new InvalidOperationException("Could not assign the recruit's third trait.");
         }
+    }
+
+    static Traits PickRecruitTrait(CompanyCampaign campaign, Unit unit, Traits[] choices)
+    {
+        var weighted = new List<Traits>();
+        foreach (var trait in choices)
+        {
+            var family = TieredTraits.Find(trait);
+            bool melee = family != null && (family.Effect == TierEffect.MeleeAccuracy || family.Effect == TierEffect.MeleeDamage);
+            bool ranged = family != null && (family.Effect == TierEffect.RangedAccuracy || family.Effect == TierEffect.RangedDamage);
+            bool magic = family != null && (family.Effect == TierEffect.MagicAccuracy || family.Effect == TierEffect.MagicDamage || family.Effect == TierEffect.MaxMana);
+            bool matching = (melee && unit.Race == Race.Gnolls) || (ranged && unit.Race == Race.Avians) || (magic && unit.Race == Race.Lizards);
+            for (int n = 0; n < (matching ? 3 : 1); n++) weighted.Add(trait);
+        }
+        return weighted[campaign.Next(weighted.Count)];
     }
 
     static bool RecruitEligible(Unit unit, Traits trait, CompanyTraitPolarity polarity)
@@ -651,8 +673,8 @@ internal static class CompanyPostBattleTraits
     { if (attacker != null) attacker.Evidence.RecordDown(ranged, magic); }
     internal static void RecordDamageTaken(Unit unit, int amount)
     { var actor = ActorFor(unit); if (actor != null) actor.Evidence.RecordDamage(amount); }
-    internal static void RecordInjury(Unit unit)
-    { var actor = ActorFor(unit); if (actor != null) actor.Evidence.RecordInjury(); }
+    internal static void RecordInjury(Unit unit, string name, bool countsForEvent)
+    { var actor = ActorFor(unit); if (actor != null) actor.Evidence.RecordInjury(name, countsForEvent); }
     internal static void RecordEscape(Actor_Unit actor)
     { if (actor != null) actor.Evidence.RecordEscape(); }
     internal static void RecordManaSpent(Unit unit, int amount)

@@ -6,3 +6,6 @@ Existing upstream attribution and GPL-3.0 terms remain applicable. See CHANGES.m
 2026-11-20 Assets/Resources/WarbandBalance/Profiles/balance-20261120-6442d216adec4f5fb63afa0dd058f528.json
 2026-11-22 Assets/Resources/WarbandBalance/Profiles/balance-20261122-038febb7fd0444fa894874e657c14b3b.json
 2026-11-28 Assets/Resources/WarbandBalance/Profiles/balance-20261128-2bbbf3a79b2a4a8a88794dec38e23320.json
+2026-11-29 Assets/Resources/WarbandBalance/Profiles/balance-20261129-0035792197e1484391bdb56acf0326f8.json
+
+2026-11-30 Assets/Resources/WarbandBalance/Profiles/balance-20261130-d0f51474f5ca4d1e8622aa94c718f3f3.json

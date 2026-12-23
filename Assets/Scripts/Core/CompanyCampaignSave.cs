@@ -1,4 +1,5 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-29: Preserve battle-recording preferences and sequence in save round trips.
 // 2026-11-28: Allow isolated research fixtures to decode without touching save files.
 // 2026-11-20: Preserve mage recruit innate-spell quotes across campaign saves.
 // 2026-11-13: Isolate opt-in startup profiling from personal campaign records.
@@ -87,7 +88,8 @@ internal static class CompanyCampaignSave
             source.UpkeepDebt != restored.UpkeepDebt || source.UpkeepDueDay != restored.UpkeepDueDay ||
             source.NextPayday != restored.NextPayday || source.Gold != restored.Gold ||
             source.Ended != restored.Ended || source.EndReason != restored.EndReason ||
-            source.CompanyName != restored.CompanyName || source.EndingId != restored.EndingId || source.EndingKind != restored.EndingKind ||
+            source.CompanyName != restored.CompanyName || source.RecordBattleStarts != restored.RecordBattleStarts || source.BattleRecordingCount != restored.BattleRecordingCount ||
+            source.EndingId != restored.EndingId || source.EndingKind != restored.EndingKind ||
             source.LeaderDigestions != restored.LeaderDigestions ||
             source.PendingDecision != restored.PendingDecision || source.PendingDecisionKind != restored.PendingDecisionKind ||
             source.DeferredDecisionKind != restored.DeferredDecisionKind)

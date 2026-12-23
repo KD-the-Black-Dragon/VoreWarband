@@ -1,4 +1,17 @@
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-19: Show contract difficulty relative to the company and seven-day deadlines.
+// 2026-12-18: Allow the leader to enter reserve during deployment.
+// 2026-12-07: Keep longer injury summaries readable after battle.
+// 2026-12-06: Add campaign difficulty selection and score display.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-05: Present novice contracts and their fixed payouts clearly.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-12-04: Replace campaign list pagination with scrollable lists.
+// 2026-12-03: Label varied wild encounters.
+// 2026-12-02: Show standard and expected contract rewards for the current deployment.
 // 2026-11-13: Separate ending overview and memorial, and simplify high-score ending labels.
 // 2026-11-12: Simplify contract, deployment, memorial and road-event text.
 // 2026-11-12: Remove redundant information from contract lists.
@@ -57,16 +70,23 @@ internal sealed class CompanyMissionsUI
         ui.Clear(offers ? "Contracts — " + (town == null ? "visit a town" : town.Name) : "Active contracts", offers && town != null);
         var list = State.Contracts.Where(c => offers ? town != null && c.TownId == town.Id && c.Status == CompanyContractStatus.Offered : c.Status == CompanyContractStatus.Active).ToArray();
         if (list.Length == 0) ui.Text(offers ? "No offers are currently available." : "No active contracts. Visit a town for local offers.", 30, 220, 1150, 120);
-        for (int i = 0; i < 4 && page + i < list.Length; i++)
+        double activePower = list.Length > 0 ? CompanyContracts.ActivePower(State) : 0;
+        double? referencePower = offers && list.Length > 0 ? (double?)CompanyContracts.OfferReferencePower(State) : null;
+        page = 0;
+        ui.BeginList("contracts-" + offers, 210, 330, list.Length * 75);
+        for (int i = 0; i < list.Length; i++)
         {
-            var c = list[page + i]; int y = 210 + i * 75;
-            ui.Text((c.Objective == CompanyContractObjective.RoutBoss ? "Rout the boss" : "Rout enemy force") + " — rating " + c.Rating + " | " + c.Reward + " gold\n" +
-                (offers ? "30 days after acceptance" : "Complete before day " + (c.Deadline + 1)) + " | Target (" + c.Tile % State.Width + ", " + c.Tile / State.Width + ")", 30, y, 750, 68);
+            var c = list[i]; int y = 210 + i * 75;
+            int standard = CompanyContracts.StandardReward(State, c, activePower, referencePower);
+            int expected = CompanyContracts.ExpectedReward(State, c, activePower, referencePower);
+            int adjustment = expected - standard;
+            ui.Text((c.Objective == CompanyContractObjective.RoutBoss ? "Rout the boss" : "Rout enemy force") + " — " + CompanyContracts.DifficultyName(State, c, activePower, referencePower) +
+                (c.Introductory ? " | " + expected + " gold" : " | Standard " + standard + " gold | Expected " + expected + " (" + (adjustment >= 0 ? "+" : "") + adjustment + ")") + "\n" +
+                (offers ? CompanyContracts.DeadlineDays + " days after acceptance" : "Complete before day " + (c.Deadline + 1)) + " | Target (" + c.Tile % State.Width + ", " + c.Tile / State.Width + ")", 30, y, 750, 68, 15);
             if (offers) ui.Button("Accept", 790, y, 180, () => Change(() => CompanyContracts.Accept(State, c), () => Contracts(true, page)), !State.Busy);
             else ui.Button("Abandon", 790, y, 180, () => Abandon(c.Id), !State.Busy);
         }
-        ui.Button("Previous", 30, 550, 150, () => Contracts(offers, page - 4), page > 0);
-        ui.Button("Next", 195, 550, 150, () => Contracts(offers, page + 4), page + 4 < list.Length);
+        ui.EndList();
         ui.Button(offers ? "Active contracts" : "Town offers", 370, 550, 210, () => Contracts(!offers), offers || town != null);
     }
     void Abandon(string id)
@@ -83,14 +103,14 @@ internal sealed class CompanyMissionsUI
         var c = State.Contracts.Single(x => x.Id == id); ui.Clear((c.Objective == CompanyContractObjective.RoutBoss ? "Boss contract roster" : "Target roster") + " — rating " + c.Rating);
         var enemies = CompanyContracts.Survivors(State, c).ToArray();
         if (enemies.Length == 0) throw new InvalidOperationException("The enemy force is only available after reaching the target.");
-        for (int i = 0; i < 5 && page + i < enemies.Length; i++)
+        ui.BeginList("enemies-" + id, 205, 330, enemies.Length * 63);
+        for (int i = 0; i < enemies.Length; i++)
         {
-            var enemy = enemies[page + i]; var u = enemy.Unit; int y = 205 + i * 63;
+            var enemy = enemies[i]; var u = enemy.Unit; int y = 205 + i * 63;
             string gear = string.Join(", ", u.Items.Where(item => item != null).Select(item => item.Name).ToArray());
             ui.Text(u.Name + " — " + SpeciesPolicy.DisplayName(u.Race) + " Lv" + u.Level + " | HP " + u.Health + "/" + u.MaxHealth + "\nGear: " + gear, 30, y, 1180, 60, 17);
         }
-        ui.Button("Previous", 30, 550, 150, () => Enemies(id, page - 5), page > 0);
-        ui.Button("Next", 195, 550, 150, () => Enemies(id, page + 5), page + 5 < enemies.Length);
+        ui.EndList();
         ui.Button("Deployment", 380, 550, 180, () => Deployment());
     }
     internal void RoadEvent()
@@ -112,37 +132,38 @@ internal sealed class CompanyMissionsUI
     internal void Deployment(int page = 0)
     {
         var battle = State.Battle; var contract = battle.RoadEventId == null ? State.Contracts.Single(c => c.Id == battle.ContractId) : null;
-        int activeCount = State.Members.Count(m => !m.Reserve || m.CharacterId == State.LeaderId);
-        ui.Clear(contract == null ? "Wild Spitter Slugs attack — final deployment" :
-            (contract.Objective == CompanyContractObjective.RoutBoss ? "Final deployment — rout the boss, rating " : "Final deployment — contract rating ") + contract.Rating);
-        ui.Text("Choose active/reserve status now. Deploy up to " + CompanyBattleSession.MaximumCampaignBattleForceSize + " members; the leader always participates. " +
+        int activeCount = State.Members.Count(m => !m.Reserve);
+        ui.Clear(contract == null ? "Wild encounter — final deployment" : contract.Introductory ? "Final deployment — Novice Contract" :
+            (contract.Objective == CompanyContractObjective.RoutBoss ? "Final deployment — rout the boss" : "Final deployment — contract"));
+        ui.Text("Choose active/reserve status now. Deploy up to " + CompanyBattleSession.MaximumCampaignBattleForceSize + " members. " +
             "Active: " + activeCount + "/" + CompanyBattleSession.MaximumCampaignBattleForceSize + ".\n" +
-            CompanyBattleSession.Survivors(State, battle).Count() + " enemies | " + (contract == null ? "No contract payment" : contract.Reward + " gold") + " | Leader revival " + (State.LeaderRevival ? "enabled" : "disabled"), 30, 140, 1180, 68);
+            CompanyBattleSession.Survivors(State, battle).Count() + " enemies | " + (contract == null ? "No contract payment" : CompanyContracts.ExpectedReward(State, contract) + " gold (estimated)"), 30, 140, 1180, 68);
         var members = State.Members.ToArray();
-        for (int i = 0; i < 5 && page + i < members.Length; i++)
+        page = 0;
+        ui.BeginList("deployment", 230, 290, members.Length * 55);
+        for (int i = 0; i < members.Length; i++)
         {
-            var member = members[page + i]; var c = State.Characters.Single(x => x.Id == member.CharacterId); bool leader = c.Id == State.LeaderId; int y = 230 + i * 55;
+            var member = members[i]; var c = State.Characters.Single(x => x.Id == member.CharacterId); int y = 230 + i * 55;
             ui.Text(c.Unit.Name + " — " + SpeciesPolicy.DisplayName(c.Unit.Race) + " Lv" + c.Unit.Level + " | HP " + c.Unit.Health + "/" + c.Unit.MaxHealth + "\n" + CompanyInjuries.Summary(c.Unit), 30, y, 850, 48);
-            ui.Button(leader ? "Leader — active" : member.Reserve ? "Reserve" : "Active", 940, y, 240,
-                () => Change(() => member.Reserve = !member.Reserve, () => Deployment(page)), !leader);
+            ui.Button(member.Reserve ? "Reserve" : "Active", 940, y, 240,
+                () => Change(() => member.Reserve = !member.Reserve, () => Deployment(page)));
         }
-        ui.Button("Previous", 30, 535, 135, () => Deployment(page - 5), page > 0);
-        ui.Button("Next", 180, 535, 135, () => Deployment(page + 5), page + 5 < members.Length);
+        ui.EndList();
         ui.Button("Enemy roster", 335, 535, 190, () => { if (contract == null) RoadEnemies(); else Enemies(contract.Id); });
         ui.Button("Begin battle", 545, 535, 200, view.LaunchBattle);
     }
     void RoadEnemies(int page = 0)
     {
-        ui.Clear("Wild Spitter Slugs");
+        ui.Clear("Wild encounter");
         var enemies = CompanyBattleSession.Survivors(State, State.Battle).ToArray();
-        for (int i = 0; i < 5 && page + i < enemies.Length; i++)
+        ui.BeginList("road-enemies", 180, 355, enemies.Length * 65);
+        for (int i = 0; i < enemies.Length; i++)
         {
-            var unit = enemies[page + i].Unit;
+            var unit = enemies[i].Unit;
             string gear = string.Join(", ", unit.Items.Where(item => item != null).Select(item => item.Name).ToArray());
             ui.Text(unit.Name + " | HP " + unit.Health + "/" + unit.MaxHealth + "\nGear: " + gear, 30, 180 + i * 65, 1180, 60);
         }
-        ui.Button("Previous", 30, 550, 150, () => RoadEnemies(page - 5), page > 0);
-        ui.Button("Next", 195, 550, 150, () => RoadEnemies(page + 5), page + 5 < enemies.Length);
+        ui.EndList();
         ui.Button("Deployment", 380, 550, 180, () => Deployment());
     }
     internal void Resume()
@@ -151,7 +172,11 @@ internal sealed class CompanyMissionsUI
         if (State.Battle != null && State.Battle.Phase == CompanyBattlePhase.Deployment) { Deployment(); return; }
         if (State.Battle != null && State.Battle.Phase == CompanyBattlePhase.Summary)
         {
-            ui.Clear("Battle results"); ui.Text(State.Battle.Summary, 30, 150, 1170, 350);
+            ui.Clear("Battle results");
+            int summaryHeight = Math.Max(350, (State.Battle.Summary.Count(ch => ch == '\n') + 4) * 26);
+            ui.BeginList("battle-summary", 150, 350, summaryHeight);
+            ui.Text(State.Battle.Summary, 30, 150, 1170, summaryHeight);
+            ui.EndList();
             ui.Button("Continue", 30, 540, 230, () => Change(() => CompanyBattleSession.Acknowledge(State), Resume)); return;
         }
         if (State.Battle != null && State.Battle.Phase == CompanyBattlePhase.Revival)
@@ -194,12 +219,12 @@ internal sealed class CompanyMissionsUI
             " | Contracts completed " + State.ContractsCompleted + " | Enemies defeated " + State.EnemiesDefeated +
             (State.LeaderDigestions > 0 ? " | Leader digestions " + State.LeaderDigestions : ""), 30, 140, 1180, 138, 16);
         if (State.Memorial.Count == 0) ui.Text("Empty... for now.", 30, 270, 1180, 65);
-        for (int i = 0; i < 4 && page + i < State.Memorial.Count; i++)
+        ui.BeginList("memorial", 300, 240, State.Memorial.Count * 58);
+        for (int i = 0; i < State.Memorial.Count; i++)
         {
-            var m = State.Memorial[page + i]; ui.Text(m.Name + " — " + m.Species + " — day " + m.Day + "\n" + m.Fate, 30, 300 + i * 58, 1180, 55);
+            var m = State.Memorial[i]; ui.Text(m.Name + " — " + m.Species + " — day " + m.Day + "\n" + m.Fate, 30, 300 + i * 58, 1180, 55);
         }
-        ui.Button("Previous", 30, 550, 150, () => Record(page - 4), page > 0);
-        ui.Button("Next", 195, 550, 150, () => Record(page + 4), page + 4 < State.Memorial.Count);
+        ui.EndList();
         ui.Button("High Scores", 360, 550, 210, () => HighScores());
     }
 
@@ -215,9 +240,9 @@ internal sealed class CompanyMissionsUI
             " | Mercenaries hired " + State.MercenariesHired + " | Lost " + State.Memorial.Count +
             " | Contracts completed " + State.ContractsCompleted + " | Enemies defeated " + State.EnemiesDefeated +
             (State.LeaderDigestions > 0 ? " | Leader digestions " + State.LeaderDigestions : "") +
-            "\nFinal score " + ScoreText(score.FinalScore) + " (reputation " + score.ReputationPoints + ", days " + score.DaysPoints +
+            "\nFinal score " + ScoreText(score.FinalScore) + " (gold earned " + score.GoldPoints + ", days " + score.DaysPoints +
             ", losses " + score.MercenaryLossPenalty + ", leader digestions " + score.LeaderDigestionPenalty +
-            (score.WipeoutMultiplier < 1 ? ", wipeout ×0.9" : "") + ")" +
+            (score.WipeoutMultiplier < 1 ? ", wipeout ×0.9" : "") + ", difficulty ×" + score.DifficultyMultiplier.ToString("0.0", CultureInfo.InvariantCulture) + ")" +
             (string.IsNullOrEmpty(archiveError) ? "" : "\n" + archiveError), 30, 140, 1180, 220, 16);
         EndingNavigation("Overview");
     }
@@ -226,14 +251,13 @@ internal sealed class CompanyMissionsUI
     {
         page = Math.Max(0, Math.Min(page, Math.Max(0, (State.Memorial.Count - 1) / 5 * 5)));
         ui.Clear("Records");
-        for (int i = 0; i < 5 && page + i < State.Memorial.Count; i++)
+        ui.BeginList("ending-records", 150, 375, State.Memorial.Count * 66);
+        for (int i = 0; i < State.Memorial.Count; i++)
         {
-            var m = State.Memorial[page + i];
+            var m = State.Memorial[i];
             ui.Text(m.Name + " — " + m.Species + " — day " + m.Day + "\n" + m.Fate, 30, 150 + i * 66, 1180, 60);
         }
-        int current = page;
-        ui.Button("Previous", 30, 535, 150, () => EndingRecords(current - 5), current > 0);
-        ui.Button("Next", 195, 535, 150, () => EndingRecords(current + 5), current + 5 < State.Memorial.Count);
+        ui.EndList();
         EndingNavigation("Records");
     }
 
@@ -253,10 +277,10 @@ internal sealed class CompanyMissionsUI
         var score = CompanyScoring.Calculate(State);
         ui.Clear("Retire company?", true);
         ui.Text("Company: " + CompanyHistoryStore.CompanyName(State.CompanyName) + "\n" +
-            "Reputation: +" + score.ReputationPoints + "\nDays survived: +" + score.DaysPoints + " (maximum 100)\n" +
+            "Gold earned: +" + score.GoldPoints + "\nDays survived: +" + score.DaysPoints + " (maximum 100)\n" +
             "Mercenaries lost: " + score.MercenaryLossPenalty + " (" + State.Memorial.Count + " × −10)\n" +
             "Leader digestions: " + score.LeaderDigestionPenalty + " (" + State.LeaderDigestions + " × −20)\n" +
-            "Wipeout multiplier: ×1.0\n\nProjected final score: " + ScoreText(score.FinalScore), 30, 150, 1180, 260, 21);
+            "Difficulty: " + State.Difficulty + " (×" + score.DifficultyMultiplier.ToString("0.0", CultureInfo.InvariantCulture) + ")\nWipeout multiplier: ×1.0\n\nProjected final score: " + ScoreText(score.FinalScore), 30, 150, 1180, 260, 21);
         ui.Button("Continue to confirmation", 30, 490, 300, ConfirmRetirement);
     }
 
@@ -334,16 +358,16 @@ internal sealed class CompanyMissionsUI
             (catalog.PendingWrites > 0 ? " A final score is still saving." : "") +
             (catalog.FailedWrites > 0 ? " A final score could not be saved; return to its company record to retry." : "");
         ui.Text(description, 30, 140, 1180, 55);
-        for (int i = 0; i < 5 && page + i < records.Length; i++)
+        ui.BeginList("high-scores", 205, 330, records.Length * 68);
+        for (int i = 0; i < records.Length; i++)
         {
-            var record = records[page + i]; int y = 205 + i * 68;
-            ui.Text((page + i + 1) + ". " + record.LeaderName + " of " + CompanyHistoryStore.CompanyName(record.CompanyName) +
+            var record = records[i]; int y = 205 + i * 68;
+            ui.Text((i + 1) + ". " + record.LeaderName + " of " + CompanyHistoryStore.CompanyName(record.CompanyName) +
                 " — " + ScoreText(record.Score.FinalScore) + " points\nDay " + record.Day + " · " + record.EndingKind,
                 30, y, 940, 58, 17);
             ui.Button("Details", 990, y + 5, 180, () => HistoryDetails(record.EndingId, 0, mainMenu));
         }
-        ui.Button("Previous", 30, 550, 150, () => RenderHighScores(page - 5, mainMenu), page > 0);
-        ui.Button("Next", 195, 550, 150, () => RenderHighScores(page + 5, mainMenu), page + 5 < records.Length);
+        ui.EndList();
         AddHistoryReturnButton(mainMenu);
     }
 
@@ -362,9 +386,10 @@ internal sealed class CompanyMissionsUI
         var score = record.Score;
         ui.Text(record.LeaderName + " of " + CompanyHistoryStore.CompanyName(record.CompanyName) + "\n" + record.EndReason +
             "\nFinal score: " + ScoreText(score.FinalScore) + "\n" +
-            "Reputation +" + score.ReputationPoints + " | Days +" + score.DaysPoints +
+            (record.ScoreFormulaVersion == "40E-3" || record.ScoreFormulaVersion == "40E-4" ? "Gold earned +" + score.GoldPoints : "Reputation +" + score.ReputationPoints) + " | Days +" + score.DaysPoints +
             " | Losses " + score.MercenaryLossPenalty + " | Leader digestions " + score.LeaderDigestionPenalty +
             " | Wipeout multiplier ×" + score.WipeoutMultiplier.ToString("0.0", CultureInfo.InvariantCulture) +
+            (record.ScoreFormulaVersion == "40E-4" ? " | " + record.Difficulty + " ×" + score.DifficultyMultiplier.ToString("0.0", CultureInfo.InvariantCulture) : "") +
             "\nDay " + record.Day + " | Reputation " + record.Reputation + " | Gold earned " + record.TotalGoldEarned +
             " | Hired " + record.MercenariesHired + " | Lost " + record.MercenariesLost +
             " | Contracts " + record.ContractsCompleted + " | Enemies defeated " + record.EnemiesDefeated +
@@ -372,13 +397,13 @@ internal sealed class CompanyMissionsUI
             (record.DeveloperBalance ? " | Developer balance" : ""), 30, 140, 1180, 190, 16);
         var memorial = record.Memorial ?? new CompanyHistoryMemorial[0];
         if (memorial.Length == 0) ui.Text("No fallen mercenaries.", 30, 355, 1180, 45);
-        for (int i = 0; i < 3 && page + i < memorial.Length; i++)
+        ui.BeginList("history-" + endingId, 350, 185, memorial.Length * 57);
+        for (int i = 0; i < memorial.Length; i++)
         {
-            var fallen = memorial[page + i];
+            var fallen = memorial[i];
             ui.Text(fallen.Name + " — " + fallen.Species + " — day " + fallen.Day + "\n" + fallen.Fate, 30, 350 + i * 57, 1180, 54, 16);
         }
-        ui.Button("Previous", 30, 550, 150, () => HistoryDetails(endingId, page - 3, mainMenu), page > 0);
-        ui.Button("Next", 195, 550, 150, () => HistoryDetails(endingId, page + 3, mainMenu), page + 3 < memorial.Length);
+        ui.EndList();
         ui.Button("High Scores", 370, 550, 210, () => RenderHighScores(0, mainMenu));
         if (!mainMenu && State != null && State.Ended) EndingNavigation("High Scores");
     }

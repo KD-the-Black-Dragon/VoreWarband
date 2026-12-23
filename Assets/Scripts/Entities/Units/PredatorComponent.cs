@@ -1,4 +1,12 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-01: Grant temporary overhealing from Taste for Blood on enemy digestion.
+// 2026-12-01: Apply Giant Slayer training to digestion damage against bosses.
+// 2026-12-01: Scale swallow and digestion XP with predator level progress.
+// 2026-12-01: Record exact swallow XP and revoke it if living prey is freed.
+// 2026-12-01: Use the final displayed escape chance for the actual escape roll.
+// 2026-11-30: Reset carrier reaction history on each successful swallow.
+// 2026-11-29: Stop restoring predator HP during absorption.
+// 2026-11-29: Use steady digestion damage and scale absorption speed with relative voracity.
 // 2026-11-28: Set digestion pacing from prey health, relative stats and time swallowed.
 // 2026-11-28: Award campaign vore XP at swallowing and digestion, with a reduced zero-health reward.
 // 2026-11-28: Scale digestion with predator level and temper higher-level absorption healing.
@@ -999,7 +1007,7 @@ public class PredatorComponent
         var target = alives[State.Rand.Next(alives.Length)];
         if (TacticalUtilities.OpenTile(location, target.Actor) == false)
             return null;
-        if (!(target.Unit.FixedSide == unit.GetApparentSide(target.Unit)) || !(unit.HasTrait(Traits.FriendlyStomach) || unit.HasTrait(Traits.Endosoma)))
+        if (!target.RefundSwallowXp() && (!(target.Unit.FixedSide == unit.GetApparentSide(target.Unit)) || !(unit.HasTrait(Traits.FriendlyStomach) || unit.HasTrait(Traits.Endosoma))))
             unit.DrainExp(unit.CalcScaledExp(TransferredPreyExperience(target) * target.Unit.ExpMultiplier, unit.Level - target.Unit.Level, true));
         target.Actor.SetPos(location);
         target.Actor.Visible = true;
@@ -1041,6 +1049,7 @@ public class PredatorComponent
 
     internal void FreeGreatEscapePrey(Prey preyUnit)
     {
+        preyUnit.RefundSwallowXp();
         TacticalUtilities.Log.LogGreatEscapeFlee(unit, preyUnit.Unit, Location(preyUnit));
         CompanyPostBattleTraits.RecordEscape(preyUnit.Actor);
         RemovePrey(preyUnit);
@@ -1048,6 +1057,7 @@ public class PredatorComponent
     }
     internal void FreeEndoPrey(Prey preyUnit)
     {
+        preyUnit.RefundSwallowXp();
         //TacticalUtilities.Log.LogGreatEscapeFlee(unit, preyUnit.Unit, Location(preyUnit));
         RemovePrey(preyUnit);
         preyUnit.Actor.SelfPrey = null;
@@ -1110,7 +1120,11 @@ public class PredatorComponent
         preyUnit.Actor.Unit.RestoreStamPct(0.1f);
         RemovePrey(preyUnit);
         UpdateFullness();
-        if (livingEscape) CompanyPostBattleTraits.RecordEscape(preyUnit.Actor);
+        if (livingEscape)
+        {
+            if (preyUnit.Actor.SelfPrey == null) preyUnit.RefundSwallowXp();
+            CompanyPostBattleTraits.RecordEscape(preyUnit.Actor);
+        }
 
     }
 
@@ -1405,12 +1419,6 @@ public class PredatorComponent
         {
             totalHeal = 0;
         }
-        if (totalHeal > 0)
-        {
-            unit.HealLasting(totalHeal);
-            actor.UnitSprite.DisplayDamage(-totalHeal);
-            TacticalUtilities.Log.RegisterHeal(unit, new int[] { totalHeal, 0 });
-        }
         UpdateFullness();
     }
 
@@ -1430,7 +1438,6 @@ public class PredatorComponent
             return (int)(preyUnit.Unit.MaxHealth * Config.DigestionFlatDmg);
 
         float outgoing_damage_mod = Config.DigestionSpeedMult;
-        outgoing_damage_mod += Config.DigestionRamp * (actor.RampStacks >= Config.DigestionRampCap && Config.DigestionRampCap > 0 ? Config.DigestionRampCap : (float)Math.Floor(actor.RampStacks));
         if (actor.BeingRubbed)
             outgoing_damage_mod *= Config.BellyRubEffMult;
         int outgoing_damage = (int)(incoming_damage * outgoing_damage_mod);
@@ -1458,14 +1465,12 @@ public class PredatorComponent
         float preyEndurance = Mathf.Pow(preyUnit.Unit.GetStat(Stat.Strength) + 15, 1.5f);
         float predScore = 2 * (40 + PredStomach * 3 + PredVoracity) / (1f + ((usedCapacity - preyUnit.Actor.Bulk()) / usedCapacity));
         predScore *= unit.TraitBoosts.Outgoing.DigestionRate;
-        // An equal-VOR/STR matchup starts near 1/16 of prey HP per damaging turn,
-        // then ramps by 20% per turn after the grace/immunity period.
+        // Equal VOR and STR inflict roughly one twelfth of maximum HP per turn.
         float referenceScore = 2 * (40 + 4 * preyEndurance);
-        int damagingTurns = Math.Max(0, preyUnit.TurnsDigested - preyUnit.Unit.TraitBoosts.DigestionImmunityTurns);
-        double exactDamage = preyUnit.Unit.MaxHealth / 16.0 * predScore / referenceScore *
-            preyUnit.Unit.TraitBoosts.Incoming.DigestionRate * (1 + damagingTurns / 5.0) *
-            TagConditionChecker.ApplyTagEffect(unit, preyUnit.Unit, UnitTagModifierEffect.DigestionRateMult);
-        int damage = (int)Math.Round(exactDamage);
+        double exactDamage = preyUnit.Unit.MaxHealth / 12.0 * predScore / referenceScore *
+            preyUnit.Unit.TraitBoosts.Incoming.DigestionRate *
+            TagConditionChecker.ApplyTagEffect(unit, preyUnit.Unit, UnitTagModifierEffect.DigestionRateMult) * CompanyBattleSession.BossDamageMultiplier(unit, preyUnit.Unit);
+        int damage = (int)Math.Ceiling(exactDamage);
         damage = ApplySettingsToDamage(damage, preyUnit);
         if (unit.HasTrait(Traits.SleepItOff) && unit.GetStatusEffect(StatusEffectType.Sleeping) != null)
             damage *= 2;
@@ -1475,6 +1480,8 @@ public class PredatorComponent
             damage -= (int)(damage * (unit.GetStatusEffect(StatusEffectType.Diluted).Strength * unit.GetStatusEffect(StatusEffectType.Diluted).Duration));
         if (damage < 1)
             damage = 1;
+
+        if (preyUnit.Unit.GetStatusEffect(StatusEffectType.Defending) != null) damage = Math.Max(1, damage / 2);
 
         return damage;
     }
@@ -1694,7 +1701,7 @@ public class PredatorComponent
         }
         if (unit.HasTrait(Traits.Annihilation) && !TacticalUtilities.IsPreyEndoTargetForUnit(preyUnit, unit))
         {
-            int prevLevelExp = preyUnit.Unit.GetExperienceRequiredForLevel(preyUnit.Unit.Level - 2);
+            float prevLevelExp = preyUnit.Unit.GetExperienceRequiredForLevel(preyUnit.Unit.Level - 2);
             if (preyUnit.Unit.Level == 1)
             {
                 preyUnit.Unit.SetLevel(0);
@@ -1748,7 +1755,7 @@ public class PredatorComponent
             preyUnit.Unit.Digested = true;
             CompanyPostBattleTraits.RecordCompletedDigestion(actor);
             if (State.GameManager.CompanyBattle != null && TacticalUtilities.TreatAsHostile(actor, preyUnit.Actor))
-                unit.GiveScaledExp((preyUnit.SwallowedAtZeroHealth ? 8 : 16) * preyUnit.Unit.ExpMultiplier,
+                unit.GiveScaledExp(CompanyProgression.VoreExperience(unit, true, preyUnit.SwallowedAtZeroHealth) * preyUnit.Unit.ExpMultiplier,
                     unit.Level - preyUnit.Unit.Level, true, true);
             if (preyUnit.Unit.HasTrait(Traits.CursedMark))
             {
@@ -1761,7 +1768,8 @@ public class PredatorComponent
             if (TacticalUtilities.TreatAsHostile(actor, preyUnit.Actor))
             {
                 unit.EnemiesDigestedThisBattle++;
-                if (unit.HasTrait(Traits.TasteForBlood)) actor.GiveRandomBoost();
+                if (unit.HasTrait(Traits.TasteForBlood) && unit.BattleActive)
+                    unit.Health += Math.Max(1, unit.MaxHealth / 4);
             }
             unit.EnemiesKilledThisBattle++;
             preyUnit.Unit.KilledBy = unit;
@@ -1801,7 +1809,7 @@ public class PredatorComponent
 
         if (preyUnit.Unit.IsDead == false)
         {
-            preyUnit.Actor.SubtractHealth(preyDamage);
+            preyUnit.Actor.SubtractHealth(preyDamage, defendAlreadyApplied: true);
             preyUnit.TurnsSinceLastDamage = 0;
             if (preyUnit.Actor.Unit.HasTrait(Traits.MutualBiology))
             {
@@ -1846,6 +1854,7 @@ public class PredatorComponent
         {
             float speedFactor;
             speedFactor = (float)Math.Sqrt(actor.BodySize() / preyUnit.Actor.BodySize());
+            speedFactor *= Mathf.Clamp((unit.GetStat(Stat.Voracity) + 15f) / (preyUnit.Unit.GetStat(Stat.Strength) + 15f), .5f, 2f);
 
             speedFactor *= unit.TraitBoosts.Outgoing.AbsorptionRate;
             speedFactor *= preyUnit.Unit.TraitBoosts.Incoming.AbsorptionRate;
@@ -1972,15 +1981,7 @@ public class PredatorComponent
             }
 
             preyUnit.UpdateEscapeRate();
-            float escapeMult = 1;
-            if (FreeCap() < 0)
-            {
-
-                float cap = TotalCapacity();
-                escapeMult = 1.4f + 2 * ((Fullness / cap) - 1);
-                // Overcapacity does not damage the predator (user direction, 2026-11-05).
-            }
-            if (State.Rand.NextDouble() < preyUnit.EscapeRate * escapeMult && preyUnit.Actor.Surrendered == false)
+            if (State.Rand.NextDouble() < preyUnit.EscapeRate && preyUnit.Actor.Surrendered == false)
             {
                 if (stomach2.Contains(preyUnit))
                 {
@@ -2767,6 +2768,7 @@ public class PredatorComponent
 
                 if (target.Unit.Side == unit.Side)
                     State.GameManager.TacticalMode.TacticalStats.RegisterAllyVore(unit.Side);
+                float swallowXpBefore = unit.Experience;
                 if (!(target.Unit.FixedSide == unit.GetApparentSide(target.Unit)) || !unit.HasTrait(Traits.FriendlyStomach) || !unit.HasTrait(Traits.Endosoma))
                 {
                     unit.GiveScaledExp(SwallowExperience(target) * target.Unit.ExpMultiplier, unit.Level - target.Unit.Level, true);
@@ -2778,8 +2780,10 @@ public class PredatorComponent
 
                 target.Movement = 0;
                 Prey preyref = new Prey(target, actor, target.PredatorComponent?.prey);
+                preyref.RecordSwallowXp(unit, swallowXpBefore);
                 MagicDevour(target, v, preyref, preyLocation);
                 AddPrey(preyref);
+                actor.OpportunityAttacksSinceSwallow = 0;
                 UpdateFullness();
                 return true;
             }
@@ -2987,20 +2991,21 @@ public class PredatorComponent
         return ret;
     }
 
-    static float SwallowExperience(Actor_Unit target)
+    float SwallowExperience(Actor_Unit target)
     {
         if (State.GameManager.CompanyBattle == null) return 4;
-        return target.Unit.Health <= 0 ? 4 : 8;
+        return CompanyProgression.VoreExperience(unit, false, target.Unit.Health <= 0);
     }
 
-    static float TransferredPreyExperience(Prey target)
+    float TransferredPreyExperience(Prey target, Unit recipient = null)
     {
         if (State.GameManager.CompanyBattle == null) return 4;
-        return target.SwallowedAtZeroHealth ? 4 : 8;
+        return CompanyProgression.VoreExperience(recipient ?? unit, false, target.SwallowedAtZeroHealth);
     }
 
     void PerformConsume(Actor_Unit target, Action<Actor_Unit, float, Prey, float> action, PreyLocation preyType, float odds = 1f, float delay = 0f)
     {
+        float swallowXpBefore = unit.Experience;
         if (target.Unit.IsDead == false)
             AlivePrey++;
         State.GameManager.TacticalMode.TacticalStats.RegisterVore(unit.Side);
@@ -3016,8 +3021,10 @@ public class PredatorComponent
         }
         target.Movement = 0;
         Prey preyref = new Prey(target, actor, target.PredatorComponent?.prey);
+        preyref.RecordSwallowXp(unit, swallowXpBefore);
         action(target, odds, preyref, delay);
         AddPrey(preyref);
+        actor.OpportunityAttacksSinceSwallow = 0;
         UpdateFullness();
     }
 
@@ -3942,7 +3949,9 @@ public class PredatorComponent
                 break;
         }
         recipient.PredatorComponent.AddPrey(preyref);
-        recipient.Unit.GiveScaledExp(TransferredPreyExperience(preyUnit) * preyUnit.Unit.ExpMultiplier, recipient.Unit.Level - preyUnit.Unit.Level, true);
+        float swallowXpBefore = recipient.Unit.Experience;
+        recipient.Unit.GiveScaledExp(TransferredPreyExperience(preyUnit, recipient.Unit) * preyUnit.Unit.ExpMultiplier, recipient.Unit.Level - preyUnit.Unit.Level, true);
+        preyref.RecordSwallowXp(recipient.Unit, swallowXpBefore);
         if (preyUnit.Unit.IsDead && Config.NoScatForDeadTransfers)
             preyUnit.ScatDisabled = true;
         recipient.PredatorComponent.UpdateFullness();
@@ -3971,7 +3980,9 @@ public class PredatorComponent
                 break;
         }
         recipient.PredatorComponent.AddPrey(preyref);
-        recipient.Unit.GiveScaledExp(TransferredPreyExperience(preyUnit) * preyUnit.Unit.ExpMultiplier, recipient.Unit.Level - preyUnit.Unit.Level, true);
+        float swallowXpBefore = recipient.Unit.Experience;
+        recipient.Unit.GiveScaledExp(TransferredPreyExperience(preyUnit, recipient.Unit) * preyUnit.Unit.ExpMultiplier, recipient.Unit.Level - preyUnit.Unit.Level, true);
+        preyref.RecordSwallowXp(recipient.Unit, swallowXpBefore);
         recipient.PredatorComponent.UpdateFullness();
         actor.PredatorComponent.RemovePrey(preyUnit);
         UpdateFullness();
@@ -4138,7 +4149,9 @@ public class PredatorComponent
                 break;
         }
         actor.PredatorComponent.AddPrey(preyref);
+        float swallowXpBefore = actor.Unit.Experience;
         actor.Unit.GiveScaledExp(TransferredPreyExperience(preyUnit) * preyUnit.Unit.ExpMultiplier, actor.Unit.Level - preyUnit.Unit.Level, true);
+        preyref.RecordSwallowXp(actor.Unit, swallowXpBefore);
         UpdateFullness();
         donor.PredatorComponent.RemovePrey(preyUnit);
         donor.PredatorComponent.UpdateFullness();
@@ -4177,6 +4190,7 @@ public class PredatorComponent
 
     internal void ForceConsume(Actor_Unit forcePrey, PreyLocation preyLocation)
     {
+        float swallowXpBefore = unit.Experience;
         if (forcePrey.Unit.IsDead == false)
             AlivePrey++;
         State.GameManager.TacticalMode.TacticalStats.RegisterVore(unit.Side);
@@ -4192,6 +4206,7 @@ public class PredatorComponent
         }
         forcePrey.Movement = 0;
         Prey preyref = new Prey(forcePrey, actor, forcePrey.PredatorComponent?.prey);
+        preyref.RecordSwallowXp(unit, swallowXpBefore);
         switch (preyLocation)//Credits to Tatltuae for the additional lines. Coder's note: I would add Config.LewdDialog checks to these but seeing as the originals weren't exactly "platonic" I decided not to
         {
             case PreyLocation.womb:
@@ -4259,12 +4274,14 @@ public class PredatorComponent
         }
         AddPrey(preyref);
         actor.SetPredMode(preyLocation);
+        actor.OpportunityAttacksSinceSwallow = 0;
         actor.SetVoreSuccessMode();
         UpdateFullness();
     }
 
     internal void ForceConsumeAuto(Actor_Unit forcePrey)
     {
+        float swallowXpBefore = unit.Experience;
         if (forcePrey.Unit.IsDead == false)
             AlivePrey++;
         State.GameManager.TacticalMode.TacticalStats.RegisterVore(unit.Side);
@@ -4280,6 +4297,7 @@ public class PredatorComponent
         }
         forcePrey.Movement = 0;
         Prey preyref = new Prey(forcePrey, actor, forcePrey.PredatorComponent?.prey);
+        preyref.RecordSwallowXp(unit, swallowXpBefore);
 
         List<VoreType> allowedVoreTypes = unit.SpeciesSettings.GetVoreTypes(unit.Race);
 
@@ -4380,6 +4398,7 @@ public class PredatorComponent
         }
         AddPrey(preyref);
         actor.SetPredMode(loc);
+        actor.OpportunityAttacksSinceSwallow = 0;
         actor.SetVoreSuccessMode();
         UpdateFullness();
     }

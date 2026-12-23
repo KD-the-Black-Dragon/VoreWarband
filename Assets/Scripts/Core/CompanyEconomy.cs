@@ -1,4 +1,19 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-22: Return removable equipment to the company when dismissing a member.
+// 2026-12-19: Generate replacements near the company's earned average level.
+// 2026-12-11: Apply opted-in level-ups using saved attribute priorities.
+// 2026-12-07: Make generated enemy armor less common.
+// 2026-12-07: Slow campaign level progression substantially after level three.
+// 2026-12-07: Clamp non-battle health to the revised maximum on load.
+// 2026-12-06: Keep leader focus changes consistent with starting equipment and stats.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-02: Exclude Fireball from newly generated innate mage spells.
+// 2026-12-01: Apply purchased accelerated training to catch-up XP.
+// 2026-12-01: Scale vore XP to level progress and support thresholds beyond level 31.
+// 2026-12-01: Give company members catch-up XP based on earned company levels.
+// 2026-12-01: Exclude Poison from generated Natural Caster spells.
 // 2026-11-28: Reduce shared contract experience to shift progression toward individual vore.
 // 2026-11-27: Simulate enemy level-up choices from two random options.
 // 2026-11-22: Base mercenary wages on earned experience, including unselected levels.
@@ -54,7 +69,11 @@ internal static class CompanyEconomy
                 BaseWage = 18 + state.Next(5), Employment = CompanyEmployment.Candidate,
                 Biography = new[] { "A caravan guard seeking a steadier company.", "A local hunter looking for a life beyond familiar roads.", "An apprentice who left home to see the wider world.", "A former watch recruit hoping to prove themselves." }[state.Next(4)] };
             unit.PermanentInjuryImmune = leader;
-            if (leader) foreach (var stat in WarbandStats.Active) unit.SetStatBase(stat, unit.GetStatBase(stat) + 3);
+            if (leader)
+            {
+                Stat favored = focus == 1 ? Stat.Agility : focus == 2 ? Stat.Intelligence : Stat.Strength;
+                unit.SetStatBase(favored, unit.GetStatBase(favored) + 2);
+            }
             if (!leader && !enemy) CompanyPostBattleTraits.AssignRecruitTraits(state, unit, extraRecruitTrait ?? (state.Next(2) == 0));
             for (int i = 1; i < level; i++)
             {
@@ -67,13 +86,13 @@ internal static class CompanyEconomy
             }
             if (level > 1) unit.SetExp(unit.GetExperienceRequiredForLevel(level - 1));
             SpellTypes? innateSpell = FitGeneratedSpellsToLevel(state, unit, level);
-            bool mageRecruit = !leader && !enemy && focus == 2;
+            bool mageRecruit = !enemy && focus == 2;
             if (mageRecruit)
             {
                 // Future mage species without NaturalCaster still need their promised innate attack.
                 if (!innateSpell.HasValue) { innateSpell = SpellTypes.PowerBolt; if (!unit.InnateSpells.Contains(innateSpell.Value)) unit.InnateSpells.Add(innateSpell.Value); }
                 record.RecruitInnateSpellCost = InnateRecruitSpellValue(innateSpell.Value);
-                var buffs = CompanyEquipment.Spellbooks(state, 1, true).Where(d => d.SpellCategory == CompanySpellCategory.Buff && d.Id != "spell.predation").ToArray();
+                var buffs = CompanyEquipment.Spellbooks(state, 1, true).Where(d => d.SpellCategory == CompanySpellCategory.Buff && d.Id != "spell.predation" && (!leader || d.Id == "spell.valor" || d.Id == "spell.shield")).ToArray();
                 if (buffs.Length == 0) throw new InvalidOperationException("No low-level buff book is available for mage recruits.");
                 unit.SetItem(CompanyEquipment.Create(buffs[state.Next(buffs.Length)].Id), (int)CompanySlot.Spell1);
             }
@@ -95,11 +114,34 @@ internal static class CompanyEconomy
                     if (books.Length > 0) unit.SetItem(CompanyEquipment.Create(books[state.Next(books.Length)].Id), (int)CompanySlot.Spell2);
                 }
             }
-            if (level >= 3) { var armor = CompanyEquipment.Generated(state, state.Next(2) == 0 ? CompanySlot.Helmet : CompanySlot.Torso, level); unit.SetItem(CompanyEquipment.Create(armor.Id), (int)armor.Slot); }
-            if (level >= 6) { var armor = CompanyEquipment.Generated(state, state.Next(2) == 0 ? CompanySlot.Legs : CompanySlot.Arms, level); unit.SetItem(CompanyEquipment.Create(armor.Id), (int)armor.Slot); }
+            if (level >= 3 && (!enemy || state.Next(5) == 0)) { var armor = CompanyEquipment.Generated(state, state.Next(2) == 0 ? CompanySlot.Helmet : CompanySlot.Torso, level); unit.SetItem(CompanyEquipment.Create(armor.Id), (int)armor.Slot); }
+            if (level >= 6 && (!enemy || state.Next(10) == 0)) { var armor = CompanyEquipment.Generated(state, state.Next(2) == 0 ? CompanySlot.Legs : CompanySlot.Arms, level); unit.SetItem(CompanyEquipment.Create(armor.Id), (int)armor.Slot); }
             unit.UpdateSpells(); unit.Health = unit.MaxHealth; unit.RestoreManaPct(1);
             return record;
         });
+    }
+    internal static void ChangeLeaderFocus(CompanyCampaign state, CompanyCharacter leader, int focus)
+    {
+        if (leader == null || leader.Unit == null || leader.Unit.Type != UnitType.Leader || focus < 0 || focus > 2)
+            throw new InvalidOperationException("Invalid leader focus.");
+        if (leader.Focus == focus) return;
+        var unit = leader.Unit;
+        Stat oldStat = leader.Focus == 1 ? Stat.Agility : leader.Focus == 2 ? Stat.Intelligence : Stat.Strength;
+        Stat newStat = focus == 1 ? Stat.Agility : focus == 2 ? Stat.Intelligence : Stat.Strength;
+        unit.SetStatBase(oldStat, unit.GetStatBase(oldStat) - 2);
+        unit.SetStatBase(newStat, unit.GetStatBase(newStat) + 2);
+        leader.Focus = focus;
+        for (int i = 5; i < 9; i++) unit.SetItem(null, i);
+        unit.InnateSpells.RemoveAll(spell => spell == SpellTypes.PowerBolt);
+        if (focus == 2)
+        {
+            unit.InnateSpells.Add(SpellTypes.PowerBolt);
+            var buffs = new[] { "spell.valor", "spell.shield" };
+            unit.SetItem(CompanyEquipment.Create(buffs[state.Next(buffs.Length)]), (int)CompanySlot.Spell1);
+        }
+        else unit.SetItem(CompanyEquipment.Create(focus == 1 ? "weapon.bow" : "weapon.mace"),
+            (int)(focus == 1 ? CompanySlot.Ranged : CompanySlot.Melee));
+        unit.UpdateSpells(); unit.Health = unit.MaxHealth; unit.RestoreManaPct(1);
     }
     static SpellTypes? FitGeneratedSpellsToLevel(CompanyCampaign state, Unit unit, int level)
     {
@@ -109,7 +151,7 @@ internal static class CompanyEconomy
         {
             var naturalCasterSpells = new[] { SpellTypes.Fireball, SpellTypes.LightningBolt, SpellTypes.PowerBolt, SpellTypes.Poison };
             unit.InnateSpells.RemoveAll(type => naturalCasterSpells.Contains(type));
-            var eligible = naturalCasterSpells.Where(type =>
+            var eligible = naturalCasterSpells.Where(type => type != SpellTypes.Poison && type != SpellTypes.Fireball).Where(type =>
             {
                 Spell spell;
                 return SpellList.SpellDict.TryGetValue(type, out spell) && spell.Tier > 0 && spell.Tier <= maxTier;
@@ -224,7 +266,7 @@ internal static class CompanyEconomy
         {
             c.Unit.BindCompanyItems(CompanyEquipment.Repository);
             c.Unit.PermanentInjuryImmune = c.Id == state.LeaderId;
-            if (c.Unit.PermanentInjuryImmune) c.Unit.Injuries.Clear();
+            if (!c.Unit.BattleActive && c.Unit.Health > c.Unit.MaxHealth) c.Unit.Health = c.Unit.MaxHealth;
         }
         if (state.Inventory != null)
             foreach (var item in state.Inventory) CompanyEquipment.BindCompanyItem(item);
@@ -253,10 +295,10 @@ internal static class CompanyEconomy
     internal static int EarnedWageLevel(Unit unit)
     {
         int earned = Math.Max(1, unit.Level);
-        int previous = -1;
+        float previous = -1;
         while (earned < 64)
         {
-            int threshold = unit.GetExperienceRequiredForLevel(earned);
+            float threshold = unit.GetExperienceRequiredForLevel(earned);
             if (threshold <= previous || unit.Experience < threshold) break;
             previous = threshold;
             earned++;
@@ -292,14 +334,16 @@ internal static class CompanyEconomy
         for (int i = 0; i < count; i++)
         {
             Race race = races[i < races.Length ? i : state.Next(races.Length)];
-            int level = 1 + state.Reputation / 40 + (state.Next(40) < state.Reputation % 40 ? 1 : 0);
+            var levels = state.Members.Select(m => state.Characters.FirstOrDefault(person => person.Id == m.CharacterId)).Where(person => person != null && person.Unit != null)
+                .Select(person => CompanyEconomy.EarnedWageLevel(person.Unit)).ToArray();
+            int level = Math.Max(1, (levels.Length == 0 ? 1 : (int)Math.Floor(levels.Average())) - 2);
             int focus = race == Race.Avians ? 1 : race == Race.Lizards ? 2 : 0;
             bool extraTrait = state.Next(2) == 0;
             CompanyCharacter c = null;
             for(int attempt=0;attempt<8;attempt++)
             {
-                var candidate=Create(state,race,focus,false,attempt<4?level:1,extraRecruitTrait:extraTrait);
-                if(CompanyPower.Healthy(candidate.Unit)<=CompanyPower.RecruitCeiling(state.Reputation)){c=candidate;break;}
+                var candidate=Create(state,race,focus,false,level,extraRecruitTrait:extraTrait);
+                if(level > 1 || CompanyPower.Healthy(candidate.Unit)<=CompanyPower.RecruitCeiling(state.Reputation)){c=candidate;break;}
             }
             if(c==null)continue; // Never invent an unapproved species or silently exceed the power ceiling.
             c.TownId = town.Id; CompanyBiography.Assign(state, c); state.Characters.Add(c);
@@ -337,6 +381,19 @@ internal static class CompanyEconomy
         c.TownId = null; c.DebtDueDay = -1;
         foreach (var item in c.Unit.Items.Where(i => i != null)) state.Inventory.Remove(item);
     }
+    internal static void Dismiss(CompanyCampaign state, CompanyCharacter c)
+    {
+        if (c.Id == state.LeaderId || state.InBattle || !state.Members.Any(m => m.CharacterId == c.Id))
+            throw new InvalidOperationException("That member cannot be dismissed.");
+        for (int slot = 0; slot <= (int)CompanySlot.Ranged; slot++)
+        {
+            if (c.Unit.Items[slot] == null) continue;
+            // Keep the existing health safeguard: equipment that cannot safely be removed stays with its wearer.
+            try { CompanyEquipment.Equip(state, c, null, slot); }
+            catch (InvalidOperationException) { }
+        }
+        Leave(state, c);
+    }
     internal static void Pay(CompanyCampaign state, CompanyCharacter c)
     {
         if (state.InBattle || c.Debt <= 0 || state.Gold < c.Debt || c.Employment != CompanyEmployment.Employed) throw new InvalidOperationException("The entire personal debt must be affordable.");
@@ -350,16 +407,16 @@ internal static class CompanyEconomy
         if (total <= 0 || state.Gold < total) throw new InvalidOperationException("Not enough gold to pay this group in full.");
         foreach (var c in threatened) Pay(state, c);
     }
-    internal static void Level(CompanyCampaign state, CompanyCharacter c, Stat stat)
+    internal static void Level(CompanyCampaign state, CompanyCharacter c, Stat stat, bool automatic = false)
     {
-        if (state.InBattle || state.Busy || !state.Members.Any(m => m.CharacterId == c.Id) || !c.Unit.HasEnoughExpToLevelUp() || c.LevelChoices == null || !c.LevelChoices.Contains(stat))
+        if (state.InBattle || state.Ended || (!automatic && state.Busy) || !state.Members.Any(m => m.CharacterId == c.Id) || !c.Unit.HasEnoughExpToLevelUp() || c.LevelChoices == null || !c.LevelChoices.Contains(stat))
             throw new InvalidOperationException("That level-up choice is unavailable.");
         int health = c.Unit.Health, maximum = c.Unit.MaxHealth, oldLevel = c.Unit.Level;
         int normalIncrease = Math.Max(0, BaseWageAtLevel(c, oldLevel + 1) - BaseWageAtLevel(c, oldLevel));
         int grudgeIncrease = CompanyPostBattleTraits.FutureGrudgeIncrease(c, normalIncrease);
         Random(state, () => { c.Unit.LevelUp(stat); return 0; });
         c.GrudgeWageSurcharge = (int)Math.Min(int.MaxValue, (long)c.GrudgeWageSurcharge + grudgeIncrease);
-        c.Unit.Health = Math.Min(c.Unit.MaxHealth, health + c.Unit.MaxHealth - maximum);
+        c.Unit.Health = Math.Min(c.Unit.MaxHealth, health + Math.Max(0, c.Unit.MaxHealth - maximum) / 2);
         c.LevelChoices = null;
     }
     internal static Stat[] LevelChoices(CompanyCampaign state, CompanyCharacter c)
@@ -378,6 +435,34 @@ internal static class CompanyEconomy
             c.LevelChoices = choices.ToArray();
         }
         return c.LevelChoices;
+    }
+    internal static Stat[] LevelPriority(CompanyCampaign state, CompanyCharacter c)
+    {
+        if (c.LevelPriority == null || c.LevelPriority.Length != 4 || c.LevelPriority.Distinct().Count() != 4 || c.LevelPriority.Any(s => !WarbandStats.Active.Contains(s)))
+        {
+            int focus = c.Id == state.LeaderId ? c.Focus : c.Unit.Race == Race.Avians ? 1 : c.Unit.Race == Race.Lizards ? 2 : 0;
+            c.LevelPriority = focus == 1 ? new[] { Stat.Agility, Stat.Voracity, Stat.Intelligence, Stat.Strength } :
+                focus == 2 ? new[] { Stat.Intelligence, Stat.Voracity, Stat.Agility, Stat.Strength } :
+                new[] { Stat.Strength, Stat.Voracity, Stat.Intelligence, Stat.Agility };
+        }
+        return c.LevelPriority;
+    }
+    internal static void ApplyAutomaticLevels(CompanyCampaign state)
+    {
+        if (state == null || state.Preview || state.Ended || state.InBattle || (state.Battle != null && state.Battle.Phase != CompanyBattlePhase.Returned)) return;
+        foreach (var member in state.Members)
+        {
+            var c = state.Characters.Find(x => x.Id == member.CharacterId);
+            if (c == null || c.Unit == null || c.Employment != CompanyEmployment.Employed || !c.AutomaticLevelUps) continue;
+            int limit = 200;
+            while (c.Unit.HasEnoughExpToLevelUp() && limit-- > 0)
+            {
+                var choices = LevelChoices(state, c);
+                var available = LevelPriority(state, c).Where(choices.Contains).ToArray();
+                if (available.Length == 0) break;
+                Level(state, c, available[0], true);
+            }
+        }
     }
     internal static void Validate(CompanyCampaign state)
     {
@@ -499,11 +584,40 @@ internal sealed class CompanyRecruitRefresh : ICompanyDailySystem
 // Company progression is independent of the retired empire world's cap/XP configuration.
 internal static class CompanyProgression
 {
-    internal static int Threshold(int completedLevels, float modifier)
+    internal static float CatchUpMultiplier(CompanyCampaign state, Unit unit)
+    {
+        if (state == null || state.Preview || unit == null || state.Members == null || state.Members.Count == 0) return 1f;
+        var memberIds = new HashSet<string>(state.Members.Select(m => m.CharacterId));
+        var members = state.Characters.Where(c => memberIds.Contains(c.Id) && c.Unit != null && c.Employment == CompanyEmployment.Employed).ToArray();
+        if (!members.Any(c => ReferenceEquals(c.Unit, unit))) return 1f;
+        double average = members.Average(c => (double)CompanyEconomy.EarnedWageLevel(c.Unit));
+        double gap = average - CompanyEconomy.EarnedWageLevel(unit);
+        int increments = Math.Max(0, (int)Math.Floor((gap - 2.0) * 5.0 + .000001));
+        return 1f + increments * .05f;
+    }
+    internal static float BattleCatchUpMultiplier(Unit unit)
+    {
+        var session = State.GameManager == null ? null : State.GameManager.CompanyBattle;
+        return session == null ? 1f : CatchUpMultiplier(session.Campaign, unit);
+    }
+    internal static float Threshold(int completedLevels, float modifier)
     {
         if (completedLevels <= 0) return 0;
-        double total = 20 * (Math.Pow(1.8, completedLevels) - 1) / .8;
-        return (int)Math.Min(int.MaxValue - 1024, Math.Ceiling(total * Math.Max(.1, modifier) - .000001));
+        // Level two is unchanged; level three takes a little longer. Later
+        // level intervals require twice their former XP, without changing the
+        // explicitly designed percentage-based rewards for vore.
+        double total = 20;
+        if (completedLevels >= 2) total += 42;
+        if (completedLevels >= 3)
+            total += 40 * Math.Pow(1.8, 2) * (Math.Pow(1.8, completedLevels - 2) - 1) / .8;
+        return (float)Math.Min(float.MaxValue, Math.Ceiling(total * Math.Max(.1, modifier) - .000001));
+    }
+    internal static float VoreExperience(Unit predator, bool digestion, bool swallowedAtZero)
+    {
+        int level = Math.Max(1, predator.Level);
+        int percentage = digestion ? Math.Max(5, 85 - 5 * level) : Math.Max(5, 45 - 5 * level);
+        float progress = Math.Max(0, predator.CurrentLevelExperienceRequired);
+        return progress * (percentage / 100f) * (swallowedAtZero ? .5f : 1f);
     }
     internal static float ScaleCombatExp(float amount, int levelAdvantage)
     {
@@ -515,7 +629,7 @@ internal static class CompanyProgression
         foreach (var c in state.Characters.Where(c => state.Battle.DeployedIds.Contains(c.Id) &&
             state.Members.Any(m => m.CharacterId == c.Id) && !c.Unit.Digested))
         {
-            c.Unit.GiveExp(ScaleCombatExp(10 * contract.Rating, c.Unit.Level - contract.Rating));
+            c.Unit.GiveExp(ScaleCombatExp(10 * contract.Rating, c.Unit.Level - contract.Rating) * CatchUpMultiplier(state, c.Unit));
         }
     }
 }

@@ -1,4 +1,7 @@
-﻿// Added by this fork for the VoreWar mercenary-company conversion.
+// Added by this fork for the VoreWar mercenary-company conversion.
+// 2026-12-19: Apply percentage-based maximum HP and mana traits.
+// 2026-12-01: Use compact signed wording for tiered combat trait descriptions.
+// 2026-12-01: Scale physical and offensive magic damage traits with minimum tier effects.
 // 2026-11-12: Omit the repeated minimum-damage rule from tiered trait descriptions.
 // 2026-11-12: Use compact percentage notation in trait descriptions.
 // 2026-11-07: Display and categorize post-battle Grudge tiers (spec 40D).
@@ -92,8 +95,21 @@ static class TieredTraits
 
     internal static float Amount(Unit unit, TierEffect effect)
     {
-        float amount = unit.TraitBoosts.TierValues[(int)effect];
-        return effect == TierEffect.MaxHealth || effect == TierEffect.MaxMana ? amount * Math.Max(1, unit.Level) : amount;
+        return unit.TraitBoosts.TierValues[(int)effect];
+    }
+
+    // Preserve the stored tier values while applying percentage damage adjustments.
+    internal static double DamageAdjustment(Unit unit, TierEffect effect, double damage)
+    {
+        return DamageAdjustment(Amount(unit, effect), damage);
+    }
+
+    internal static double DamageAdjustment(float value, double damage)
+    {
+        if (value == 0 || damage <= 0) return 0;
+        int minimum = (int)Math.Abs(value);
+        double rate = minimum == 1 ? .10 : minimum == 2 ? .20 : .30;
+        return Math.Sign(value) * Math.Max(minimum, damage * rate);
     }
 
     internal static void Apply(PermanentBoosts boosts, IEnumerable<Traits> traits)
@@ -127,9 +143,9 @@ static class TieredTraits
         int flat = new[] { 1, 2, 4 }[tier];
         switch (family.Effect)
         {
-            case TierEffect.MaxHealth: return "Maximum HP is " + verb + " by " + flat + " per character level, to a minimum of 1.";
-            case TierEffect.MaxMana: return "Maximum mana is " + verb + " by " + flat + " per character level, to a minimum of 0.";
-            case TierEffect.CriticalChance: return "Critical hit chance is " + verb + " by a flat " + new[] { 5, 10, 15 }[tier] + "%.";
+            case TierEffect.MaxHealth: return (family.Sign > 0 ? "+" : "-") + (tier + 1) * 10 + "% maximum HP (minimum " + flat + ").";
+            case TierEffect.MaxMana: return (family.Sign > 0 ? "+" : "-") + (tier + 1) * 10 + "% maximum mana (minimum " + flat + ").";
+            case TierEffect.CriticalChance: return (family.Sign > 0 ? "+" : "-") + new[] { 5, 10, 15 }[tier] + "% critical hit chance.";
         }
         string subject;
         switch (family.Effect)
@@ -146,7 +162,13 @@ static class TieredTraits
             case TierEffect.PhysicalDamageReceived: subject = "Incoming melee and ranged weapon damage"; break;
             default: subject = "Incoming spell damage"; break;
         }
-        return subject + " is " + verb + " by " + (IsAccuracy(family.Effect) ? "a flat " + (tier + 1) * 10 + "%." : flat + ".");
+        if (family.Effect == TierEffect.MeleeDamage || family.Effect == TierEffect.RangedDamage ||
+            family.Effect == TierEffect.MagicDamage || family.Effect == TierEffect.PhysicalDamageReceived || family.Effect == TierEffect.MagicDamageReceived)
+            return (family.Sign > 0 ? "+" : "-") + (tier + 1) * 10 + "% " + char.ToLowerInvariant(subject[0]) + subject.Substring(1) +
+                " (minimum " + (family.Sign > 0 ? "+" : "-") + flat + ").";
+        if (IsAccuracy(family.Effect))
+            return (family.Sign > 0 ? "+" : "-") + (tier + 1) * 10 + "% " + char.ToLowerInvariant(subject[0]) + subject.Substring(1) + ".";
+        return subject + " is " + verb + " by " + flat + ".";
     }
 
     internal static string Category(Traits trait)

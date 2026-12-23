@@ -1,4 +1,7 @@
-﻿using OdinSerializer;
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-01: Accept extended campaign experience thresholds.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+using OdinSerializer;
 using System;
 using System.Collections.Generic;
 
@@ -61,7 +64,7 @@ class Academy : ConstructibleBuilding
                 {
                     foreach (var unit in army.Units)
                     {
-                        int maxEXP = unit.GetExperienceRequiredForLevel(unit.Level + 1);
+                        float maxEXP = unit.GetExperienceRequiredForLevel(unit.Level + 1);
                         if (perUnitEXP > maxEXP)
                         {
                             unit.GiveExp(maxEXP);

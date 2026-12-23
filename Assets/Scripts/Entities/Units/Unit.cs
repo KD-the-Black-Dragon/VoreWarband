@@ -1,4 +1,23 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-19: Scale maximum HP and mana traits as percentages of their base resources.
+// 2026-12-07: Add purchased armor health to campaign units' maximum HP.
+// 2026-12-07: Reduce automatic level HP and increase the contribution from Strength.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-03: Leave surviving downed units at a minimum of 1 HP after battle.
+// 2026-12-01: Persist trainer ability cooldowns.
+// 2026-12-01: Expire accelerated training when its earned level is reached.
+// 2026-12-01: Represent large campaign XP thresholds without a 32-bit integer ceiling.
+// 2026-12-01: Apply the company catch-up multiplier to combat XP awards.
+// 2026-12-01: Track temporary Hard Skin wear from damage during battle.
+// 2026-12-01: Persist independently trained universal skills.
+// 2026-12-01: Remove Poison from the Natural Caster innate spell selection.
+// 2026-11-30: Persist weapon ability cooldowns and reset them at battle start.
+// 2026-11-30: Persist Glue Bomb cooldown and remove inherited combat specialties from leaders.
+// 2026-11-29: Give animals extra combat and voracity growth per level.
+// 2026-11-29: Apply normal voracity growth to summoned animals as well as campaign units.
+// 2026-11-29: Persist temporary Opossum recovery and cancel it on actual zero HP.
 // 2026-11-28: Add level-based health while preserving base-STR and explicit health modifiers.
 // 2026-11-27: Increase natural voracity growth early and taper it after level five.
 // 2026-11-25: Preserve fractional absorption healing across tactical saves.
@@ -122,7 +141,32 @@ public class Unit
     [System.NonSerialized] bool lastingHealing;
     [OdinSerialize] internal bool Digested;
     [OdinSerialize] internal bool Downed;
+    [OdinSerialize] internal int OpossumRecoveryTurns;
+    [OdinSerialize] internal int HardSkinWear;
+    [OdinSerialize] int animalRoleGrowthLevels;
     [OdinSerialize] internal int TemporaryHealth;
+    [OdinSerialize] internal List<string> UniversalSkills;
+    internal bool HasUniversalSkill(string id) => UniversalSkills != null && UniversalSkills.Contains(id);
+    internal void ExpireAcceleratedTraining()
+    {
+        if (UniversalSkills == null || UniversalSkills.Count == 0) return;
+        if (!UniversalSkills.Contains("accelerated-training-4") && !UniversalSkills.Contains("accelerated-training-7")) return;
+        int earned = CompanyEconomy.EarnedWageLevel(this);
+        if (earned >= 4) UniversalSkills.Remove("accelerated-training-4");
+        if (earned >= 7) UniversalSkills.Remove("accelerated-training-7");
+    }
+    float WithAcceleratedTraining(float amount)
+    {
+        int target = HasUniversalSkill("accelerated-training-7") ? 7 : HasUniversalSkill("accelerated-training-4") ? 4 : 0;
+        if (target == 0 || amount <= 0) return amount;
+        float remaining = Math.Max(0, GetExperienceRequiredForLevel(target - 1) - experience);
+        return amount + Math.Min(amount * .5f, remaining / 3f);
+    }
+    internal void GiveUnmodifiedExp(float amount)
+    {
+        experience += WithAcceleratedTraining(amount);
+        if (amount > 0) ExpireAcceleratedTraining();
+    }
     [OdinSerialize] internal int ManaRegenRemainder;
     [OdinSerialize] internal int DamageRemainderMillionths;
     [OdinSerialize] internal int AbsorptionHealingRemainderMillionths;
@@ -130,10 +174,13 @@ public class Unit
     [OdinSerialize] internal bool PermanentInjuryImmune;
     [OdinSerialize] internal bool AttritionInjuryChecked;
     internal List<CompanyInjury> Injuries { get { return injuries ?? (injuries = new List<CompanyInjury>()); } }
-    internal void ApplyCombatDamage(int amount, bool canCauseInjury = true)
+    internal void ApplyCombatDamage(int amount, bool canCauseInjury = true, bool defendAlreadyApplied = false)
     {
+        if (!defendAlreadyApplied && amount > 0 && GetStatusEffect(StatusEffectType.Defending) != null) amount = Math.Max(1, amount / 2);
         int before = LastingHealth;
+        int healthBefore = Health;
         Health -= amount;
+        if (BattleActive && Health < healthBefore && HasTrait(Traits.HardSkin)) HardSkinWear = Math.Min(5, HardSkinWear + 1);
         int lastingDamage = Math.Max(0, before - LastingHealth);
         CompanyPostBattleTraits.RecordDamageTaken(this, Math.Max(0, amount));
         if (canCauseInjury) CompanyInjuries.RecordDamage(this, lastingDamage);
@@ -150,7 +197,7 @@ public class Unit
                 if (value <= 0 && Type != UnitType.Summon)
                 {
                     bool newlyDowned = !Downed;
-                    health = 0; Downed = true; TemporaryHealth = 0;
+                    health = 0; Downed = true; OpossumRecoveryTurns = 0; TemporaryHealth = 0;
                     CompanyPostBattleTraits.RecordReducedToZero(this);
                     if (newlyDowned)
                     {
@@ -165,13 +212,13 @@ public class Unit
     }
     internal int LastingHealth { get { return Math.Max(0, Health - TemporaryHealth); } }
     internal void BeginCombat()
-    { EnemiesDigestedThisBattle = 0; TemporaryHealth = 0; ManaRegenRemainder = 0; DamageRemainderMillionths = 0; Downed = false; Digested = false; AttritionInjuryChecked = false; BattleActive = true; }
+    { EnemiesDigestedThisBattle = 0; GlueBombCooldown = 0; PushCooldown = 0; CalledShotCooldown = 0; GutPunchCooldown = 0; DefendCooldown = 0; RushCooldown = 0; PinDownCooldown = 0; SuppressCooldown = 0; HardSkinWear = 0; TemporaryHealth = 0; ManaRegenRemainder = 0; DamageRemainderMillionths = 0; Downed = false; OpossumRecoveryTurns = 0; Digested = false; AttritionInjuryChecked = false; BattleActive = true; }
     internal void FinishCombat()
     {
         int lasting = LastingHealth; BattleActive = false; TemporaryHealth = 0; ManaRegenRemainder = 0; DamageRemainderMillionths = 0;
-        int baseline = Math.Min(HealingCeiling, Math.Max(1, (int)Math.Ceiling(MaxHealth * .15)));
+        int baseline = 1;
         if (!Digested && Type != UnitType.Summon) Health = Math.Min(MaxHealth, Math.Max(lasting, baseline));
-        Downed = false;
+        Downed = false; OpossumRecoveryTurns = 0;
     }
     internal int HealLasting(int amount)
     {
@@ -216,8 +263,14 @@ public class Unit
     internal int Barrier { get; private set; }
     [OdinSerialize]
     internal int MaxBarrier { get; private set; }
-    internal int MaxMana => Math.Max(0, (int)Math.Floor(((int)(ExperimentalManaBase * TraitBoosts.ManaMultiplier) +
-        (int)TieredTraits.Amount(this, TierEffect.MaxMana)) * (double)CompanyInjuries.ManaMultiplier(this) + .0001));
+    internal int MaxMana
+    {
+        get
+        {
+            double basis = (int)(ExperimentalManaBase * TraitBoosts.ManaMultiplier);
+            return Math.Max(0, (int)Math.Floor((basis + TieredTraits.DamageAdjustment(TieredTraits.Amount(this, TierEffect.MaxMana), basis)) * CompanyInjuries.ManaMultiplier(this) + .0001));
+        }
+    }
     internal int MaxStamina => (int)((3 * GetStatBase(Stat.Strength)) * TraitBoosts.StaminaMultiplier);
 
     // Combat STR modifiers never change HP capacity or the damage-condition denominator.
@@ -227,8 +280,16 @@ public class Unit
             WarbandStats.Canonical((Stat)i.ChangedStat) == Stat.Strength).Sum(i => i.StatBonus);
         return Math.Max(1, GetStatBase(Stat.Strength) - equipped);
     }
-    public int MaxHealth => Stats == null ? 1 : Math.Max(1, (int)((2 * BaseStrengthForHealth() + Math.Min(10, BaseStrengthForHealth()) +
-        10 * Math.Max(0, Level - 1)) * TraitBoosts.HealthMultiplier) + TempBoosts.HealthBoost + (int)TieredTraits.Amount(this, TierEffect.MaxHealth));
+    public int MaxHealth
+    {
+        get
+        {
+            if (Stats == null) return 1;
+            double basis = (int)((3 * BaseStrengthForHealth() + Math.Min(10, BaseStrengthForHealth()) +
+                5 * Math.Max(0, Level - 1)) * TraitBoosts.HealthMultiplier) + TempBoosts.HealthBoost + CompanyEquipment.ArmorHealth(this);
+            return Math.Max(1, (int)Math.Floor(basis + TieredTraits.DamageAdjustment(TieredTraits.Amount(this, TierEffect.MaxHealth), basis) + .0001));
+        }
+    }
     internal int HealingCeiling => CompanyInjuries.HealingCeiling(this);
     internal void ClearLabTraits()
     {
@@ -511,6 +572,12 @@ public class Unit
 
     [OdinSerialize]
     internal List<SpellTypes> MultiUseSpells = new List<SpellTypes>();  // This is so much more straightforward than adding Special Actions
+
+    [OdinSerialize]
+    internal int GlueBombCooldown;
+    [OdinSerialize] internal int PushCooldown;
+    [OdinSerialize] internal int CalledShotCooldown;
+    [OdinSerialize] internal int GutPunchCooldown, DefendCooldown, RushCooldown, PinDownCooldown, SuppressCooldown;
 
     [OdinSerialize]
     internal Unit _hiddenUnit = null;
@@ -1002,11 +1069,10 @@ public class Unit
 
         if (HasTrait(Traits.NaturalCaster))
         {
-            int rand = State.Rand.Next(4);
+            int rand = State.Rand.Next(3);
             if (rand == 0) InnateSpells.Add(SpellTypes.Fireball);
             if (rand == 1) InnateSpells.Add(SpellTypes.LightningBolt);
             if (rand == 2) InnateSpells.Add(SpellTypes.PowerBolt);
-            if (rand == 3) InnateSpells.Add(SpellTypes.Poison);
         }
 
         RandomSkills();
@@ -1478,26 +1544,32 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
 
     public void GiveExp(float exp, bool voreSource = false, bool isKill = false)
     {
+        if (exp > 0 && BattleActive) exp *= CompanyProgression.BattleCatchUpMultiplier(this);
         exp *= TraitBoosts.ExpGain;
 
 
         if (voreSource) exp *= TraitBoosts.ExpGainFromVore;
         if (voreSource && isKill) exp *= TraitBoosts.ExpGainFromAbsorption;
 
-        experience += exp;
+        experience += WithAcceleratedTraining(exp);
+        if (exp > 0) ExpireAcceleratedTraining();
     }
 	
     public float CalcGiveExp(float exp, bool voreSource = false, bool isKill = false)// Used for calculations
     {
+        if (exp > 0 && BattleActive) exp *= CompanyProgression.BattleCatchUpMultiplier(this);
         exp *= TraitBoosts.ExpGain;
 
 
         if (voreSource) exp *= TraitBoosts.ExpGainFromVore;
         if (voreSource && isKill) exp *= TraitBoosts.ExpGainFromAbsorption;
 
-        return exp;
+        return WithAcceleratedTraining(exp);
     }
-    public void GiveRawExp(int exp) => experience += exp;
+    public void GiveRawExp(int exp)
+    {
+        GiveUnmodifiedExp(exp > 0 && BattleActive ? exp * CompanyProgression.BattleCatchUpMultiplier(this) : exp);
+    }
 
     public bool IsDeadAndOverkilledBy(int overkill)
     {
@@ -1592,10 +1664,10 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
     public float Experience => experience;
     // Keep cumulative save values; present only the progress and cost of the current level.
     public float CurrentLevelExperience => Math.Max(0, Experience - GetExperienceRequiredForLevel(Level - 1));
-    public int CurrentLevelExperienceRequired => Math.Max(0, ExperienceRequiredForNextLevel - GetExperienceRequiredForLevel(Level - 1));
+    public float CurrentLevelExperienceRequired => Math.Max(0, ExperienceRequiredForNextLevel - GetExperienceRequiredForLevel(Level - 1));
     public int Level => level;
-    public int ExperienceRequiredForNextLevel => GetExperienceRequiredForLevel(level);
-    public int GetExperienceRequiredForLevel(int lvl) => CompanyLoadout ? CompanyProgression.Threshold(lvl, ExpRequiredMod) : GetExperienceRequiredForLevel(lvl, ExpRequiredMod);
+    public float ExperienceRequiredForNextLevel => GetExperienceRequiredForLevel(level);
+    public float GetExperienceRequiredForLevel(int lvl) => CompanyLoadout ? CompanyProgression.Threshold(lvl, ExpRequiredMod) : GetExperienceRequiredForLevel(lvl, ExpRequiredMod);
     float ExpRequiredMod => TraitBoosts.ExpRequired;
     public bool HasEnoughExpToLevelUp() => Experience >= ExperienceRequiredForNextLevel;
 
@@ -1649,7 +1721,8 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
 
     internal List<Traits> GetTraits => TieredTraits.Resolve((Tags ?? new List<Traits>())
         .Concat(PermanentTraits ?? new List<Traits>()).Concat(SharedTraits ?? new List<Traits>())
-        .Concat(ActiveConditionalTraits ?? new List<Traits>()));
+        .Concat(ActiveConditionalTraits ?? new List<Traits>())
+        .Where(t => Type != UnitType.Leader || (t != Traits.Featherweight && t != Traits.Warrior && t != Traits.NaturalCaster)));
 
     internal int BaseTraitsCount => TieredTraits.Resolve((Tags ?? new List<Traits>())
         .Concat(PermanentTraits ?? new List<Traits>())).Count;
@@ -1847,7 +1920,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
             return $"{modStat}";
     }
 
-    public void SetExp(float exp) => experience = exp;
+    public void SetExp(float exp) { experience = exp; ExpireAcceleratedTraining(); }
 
     internal void ModifyStat(int stat, int amount) => ModifyStat((Stat)stat, amount);
 
@@ -1929,12 +2002,14 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         return actualHeal;
     }
 
-    void NonFatalDamage(int amount, string type)
+    void NonFatalDamage(int amount, string type, Unit source = null)
     {
         if (Health <= 0)
             return;
+        amount = (int)Math.Ceiling(amount * CompanyBattleSession.BossDamageMultiplier(source, this));
         int actual = Math.Min(Health - 1, amount);
-        ApplyCombatDamage(actual, false);
+        if (actual > 0 && GetStatusEffect(StatusEffectType.Defending) != null) actual = Math.Max(1, actual / 2);
+        ApplyCombatDamage(actual, false, true);
         State.GameManager.TacticalMode.Log.RegisterMiscellaneous($"<b>{Name}</b> took <color=red>{actual}</color> points of {type} damage");
 
     }
@@ -1948,6 +2023,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
             string label = State.RandomizeLists.FirstOrDefault(t => (Traits)t.id == trait)?.name ??
                 State.CustomTraitList.FirstOrDefault(t => (Traits)t.id == trait)?.name ??
                 State.ConditionalTraitList.FirstOrDefault(t => (Traits)t.id == trait)?.name ?? TraitsMethods.DisplayName(trait);
+            if (trait == Traits.HardSkin && BattleActive) label += " (" + (5 - Math.Min(5, HardSkinWear)) + "/5)";
             bool temporary = (TemporaryTraits?.Contains(trait) ?? false) && !(PermanentTraits?.Contains(trait) ?? false);
             labels.Add(temporary ? "<color=#402B8Dff>" + label + "</color>" : label);
         }
@@ -2104,6 +2180,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         {
             foreach (var trait in Tags)
             {
+                if (Type == UnitType.Leader && (trait == Traits.Featherweight || trait == Traits.Warrior || trait == Traits.NaturalCaster)) continue;
                 Trait ITrait;
                 if (trait >= (Traits)3001 && trait <= (Traits)5999)
                     ITrait = State.CustomTraitList.Where(ct => trait == (Traits)ct.id).FirstOrDefault().ToBooster();
@@ -2128,6 +2205,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         {
             foreach (var trait in Tags.Concat(PermanentTraits).Distinct())
             {
+                if (Type == UnitType.Leader && (trait == Traits.Featherweight || trait == Traits.Warrior || trait == Traits.NaturalCaster)) continue;
                 Trait ITrait;
                 if (trait >= (Traits)3001 && trait <= (Traits)5999)
                     ITrait = State.CustomTraitList.Where(ct => trait == (Traits)ct.id).FirstOrDefault().ToBooster();
@@ -2152,6 +2230,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         {
             foreach (var trait in SharedTraits)
             {
+                if (Type == UnitType.Leader && (trait == Traits.Featherweight || trait == Traits.Warrior || trait == Traits.NaturalCaster)) continue;
                 Trait ITrait;
                 if (trait >= (Traits)3000 && trait <= (Traits)5999)
                     ITrait = State.CustomTraitList.Where(ct => trait == (Traits)ct.id).FirstOrDefault().ToBooster();
@@ -2226,7 +2305,7 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
 
     internal void AddTemporaryTrait(Traits trait)
     {
-        if (CompanyPostBattleTraits.IsInborn(trait))
+        if (TraitsMethods.IsRetired(trait) || CompanyPostBattleTraits.IsInborn(trait))
             return;
 
         if (TemporaryTraits == null)
@@ -2509,6 +2588,8 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
             Tags.Add(Traits.Warrior);
         if (!State.TutorialMode)
             RandomizeTraits();
+        if (Type == UnitType.Leader)
+            Tags.RemoveAll(t => t == Traits.Featherweight || t == Traits.Warrior || t == Traits.NaturalCaster);
          Tags = Tags.Distinct().ToList();
         foreach (var t in Tags)
         {
@@ -2724,7 +2805,13 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         int maximumBeforeLevel = MaxHealth;
         level++;
         Health += Math.Min(Math.Max(0, MaxHealth - maximumBeforeLevel), Math.Max(0, HealingCeiling - Health));
-        if (CompanyLoadout) ModifyStat(Stat.Voracity, CompanyVoracityBonusForLevel(level));
+        if (CompanyLoadout || WarbandStats.IsAnimal(this)) ModifyStat(Stat.Voracity, CompanyVoracityBonusForLevel(level));
+        if (WarbandStats.IsAnimal(this))
+        {
+            ModifyStat(WarbandStats.AnimalPrimaryStat(this), 1);
+            ModifyStat(Stat.Voracity, 1);
+            animalRoleGrowthLevels++;
+        }
         ModifyStat(stat, 4);
 
         foreach (var item in AllConditionalTraits.Keys.Where(t => t.trigger == TraitConditionTrigger.OnLevelUp || t.trigger == TraitConditionTrigger.All).ToList())
@@ -2838,7 +2925,14 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
         if (level <= 1)
             return;
         GeneralStatIncrease(-1);
-        if (CompanyLoadout) ModifyStat(Stat.Voracity, -CompanyVoracityBonusForLevel(level));
+        bool animalGrowth = WarbandStats.IsAnimal(this) && animalRoleGrowthLevels > 0;
+        if (CompanyLoadout || animalGrowth) ModifyStat(Stat.Voracity, -CompanyVoracityBonusForLevel(level));
+        if (animalGrowth)
+        {
+            ModifyStat(WarbandStats.AnimalPrimaryStat(this), -1);
+            ModifyStat(Stat.Voracity, -1);
+            animalRoleGrowthLevels--;
+        }
         if (TraitBoosts.OnLevelUpBonusToAllStats > 0)
         {
             GeneralStatIncrease(-1 * TraitBoosts.OnLevelUpBonusToAllStats);
@@ -3614,10 +3708,10 @@ internal void SetGenderRandomizeName(Race race, Gender gender)
             HealPercentageCap(.2f, (int)(2 + effect.Strength / 4));
         effect = GetStatusEffect(StatusEffectType.Poisoned);
         if (effect != null)
-            NonFatalDamage((int)effect.Strength, "poison");
+            NonFatalDamage((int)effect.Strength, "poison", effect.Applicator);
         effect = GetStatusEffect(StatusEffectType.Virus);
         if (effect != null)
-            NonFatalDamage((int)effect.Strength, "virus");
+            NonFatalDamage((int)effect.Strength, "virus", effect.Applicator);
         foreach (var eff in StatusEffects.ToList())
         {
             if (eff.Type == StatusEffectType.Fractured || eff.Type == StatusEffectType.Respawns || eff.Type == StatusEffectType.BladeDance || eff.Type == StatusEffectType.Tenacious || eff.Type == StatusEffectType.Focus || eff.Type == StatusEffectType.Weakness || eff.Type == StatusEffectType.Bolstered)

@@ -1,13 +1,28 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-11-29: Write optional battle-start recordings from the detached autosave snapshot.
 // 2026-11-08: Do not delete Ironman saves before the independent ending record commits (spec 40E).
 // 2026-11-06: Ordered background autosaves with detached capture, cancellation and nonblocking failure reporting.
 // See CHANGES.md and License.txt for GPL-3.0 terms.
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
+using OdinSerializer;
 using UnityEngine;
 using UnityEngine.UI;
+
+[Serializable]
+internal sealed class CompanyBattleRecording
+{
+    public int Format = 1;
+    public string ProductVersion, UnityVersion, ExecutableSha256;
+    public CompanyCampaign Campaign;
+    public Dictionary<string, object> WorldSettings;
+    public Dictionary<string, bool> ContentToggles;
+}
 
 internal sealed class CompanySaveWorker : MonoBehaviour
 {
@@ -17,6 +32,9 @@ internal sealed class CompanySaveWorker : MonoBehaviour
         internal string Directory, Slot, Root;
         internal int Epoch;
         internal bool Manual;
+        internal bool WriteAutosave = true;
+        internal CompanyBattleRecording Recording;
+        internal string RecordingDirectory;
         internal TaskCompletionSource<string> Completion;
         internal bool Publish(Action commit)
         {
@@ -48,9 +66,9 @@ internal sealed class CompanySaveWorker : MonoBehaviour
         {
             Epochs[id] = Version(id) + 1;
             if (includeManual) ManualEpochs[id] = ManualVersion(id) + 1;
-            foreach (var request in Queue.Where(r => r.State.Id == id && (includeManual || !r.Manual)))
+            foreach (var request in Queue.Where(r => r.Recording == null && r.State.Id == id && (includeManual || !r.Manual)))
                 if (request.Completion != null) request.Completion.TrySetCanceled();
-            Queue.RemoveAll(r => r.State.Id == id && (includeManual || !r.Manual));
+            Queue.RemoveAll(r => r.Recording == null && r.State.Id == id && (includeManual || !r.Manual));
         }
     }
     internal static Task<string> Manual(CompanyCampaign state, string name)
@@ -71,7 +89,7 @@ internal sealed class CompanySaveWorker : MonoBehaviour
         }
         return request.Completion.Task;
     }
-    internal static void Enqueue(CompanyCampaign state, string directory)
+    internal static void Enqueue(CompanyCampaign state, string directory, bool recordBattleStart = false, bool writeAutosave = true)
     {
         if (state.Ended) return;
         if (instance == null) instance = State.GameManager.gameObject.AddComponent<CompanySaveWorker>();
@@ -81,11 +99,56 @@ internal sealed class CompanySaveWorker : MonoBehaviour
         copy.SaveSlot = copy.InBattle ? "battle" : "map";
         copy.SaveLabel = copy.InBattle ? "Battle autosave" : "Map autosave";
         copy.SaveKind = copy.InBattle ? 2 : 1;
+        CompanyBattleRecording recording = null;
+        string recordingDirectory = null;
+        if (recordBattleStart)
+        {
+            var settings = new Dictionary<string, object>();
+            foreach (var field in typeof(WorldConfig).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                if (field.FieldType.IsPrimitive || field.FieldType.IsEnum || field.FieldType == typeof(string))
+                    settings[field.Name] = field.GetValue(Config.World);
+            recording = new CompanyBattleRecording { Campaign = copy, ProductVersion = Application.version,
+                UnityVersion = Application.unityVersion, WorldSettings = settings,
+                ContentToggles = new Dictionary<string, bool>(Config.World.Toggles ?? new Dictionary<string, bool>()) };
+            recordingDirectory = Path.Combine(Path.GetDirectoryName(CompanyCampaignSave.DefaultDirectory), "Battle Recordings");
+        }
         lock (Gate)
         {
-            Queue.RemoveAll(r => !r.Manual && r.State.Id == copy.Id && r.Slot == copy.SaveSlot);
-            Queue.Add(new Request { State = copy, Directory = directory, Root = CompanyCampaignSave.DefaultDirectory, Slot = copy.SaveSlot, Epoch = Version(copy.Id) });
+            Queue.RemoveAll(r => !r.Manual && r.Recording == null && r.State.Id == copy.Id && r.Slot == copy.SaveSlot);
+            Queue.Add(new Request { State = copy, Directory = directory, Root = CompanyCampaignSave.DefaultDirectory, Slot = copy.SaveSlot,
+                Epoch = Version(copy.Id), Recording = recording, RecordingDirectory = recordingDirectory, WriteAutosave = writeAutosave });
             if (worker == null || worker.IsCompleted) worker = Task.Run((Action)Run);
+        }
+    }
+    static void WriteRecording(Request request)
+    {
+        string name = (request.State.CompanyName ?? "").Trim();
+        var invalid = Path.GetInvalidFileNameChars();
+        name = new string(name.Select(c => invalid.Contains(c) || char.IsControl(c) ? '_' : c).ToArray()).Trim().TrimEnd('.');
+        if (string.IsNullOrWhiteSpace(name)) name = "Unnamed Company";
+        string stem = name + " " + request.State.BattleRecordingCount;
+        Directory.CreateDirectory(request.RecordingDirectory);
+        // Identify the player build without making a hash failure block the recording.
+        try
+        {
+            using (var process = System.Diagnostics.Process.GetCurrentProcess())
+            using (var input = File.OpenRead(process.MainModule.FileName))
+            using (var hash = SHA256.Create())
+                request.Recording.ExecutableSha256 = BitConverter.ToString(hash.ComputeHash(input)).Replace("-", "").ToLowerInvariant();
+        }
+        catch (Exception) { }
+        byte[] bytes = SerializationUtility.SerializeValue(request.Recording, DataFormat.Binary);
+        for (int suffix = 1; ; suffix++)
+        {
+            string path = Path.Combine(request.RecordingDirectory, stem + (suffix == 1 ? "" : " (" + suffix + ")") + ".vwbattle");
+            FileStream file;
+            try
+            {
+                file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read);
+            }
+            catch (IOException) { if (File.Exists(path)) continue; throw; }
+            using (file) file.Write(bytes, 0, bytes.Length);
+            return;
         }
     }
     static void Run()
@@ -103,13 +166,19 @@ internal sealed class CompanySaveWorker : MonoBehaviour
 #if UNITY_EDITOR
                 if (BeforeWrite != null) BeforeWrite();
 #endif
-                string path = CompanySaveSlots.Write(request.State, request.Directory, request.Slot, request.State.SaveLabel, request.State.SaveKind, request);
+                bool recordingFailed = false;
+                if (request.Recording != null)
+                {
+                    try { WriteRecording(request); }
+                    catch (Exception error) { recordingFailed = true; lock (Gate) Results.Enqueue("Battle recording failed: " + error.Message); }
+                }
+                string path = request.WriteAutosave ? CompanySaveSlots.Write(request.State, request.Directory, request.Slot, request.State.SaveLabel, request.State.SaveKind, request) : null;
                 if (request.Completion != null)
                 {
                     if (path == null) request.Completion.TrySetCanceled();
                     else request.Completion.TrySetResult(path);
                 }
-                if (path != null) lock (Gate) Results.Enqueue(null);
+                if (path != null && !recordingFailed) lock (Gate) Results.Enqueue(null);
             }
             catch (Exception error)
             {

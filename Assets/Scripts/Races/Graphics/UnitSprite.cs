@@ -1,4 +1,5 @@
 ﻿// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-01: Color tactical health bars by accumulated damage tier.
 // 2026-11-01: Display temporary combat HP as a grey segment separate from lasting health (spec 10).
 // 2026-11-01: Display queued orange injury text after damage numbers instead of overwriting them (spec 11 feedback).
 // 2026-11-02: Separate smaller injury notices from damage text and retain each for 2.5 real-time seconds (spec 11 feedback).
@@ -97,6 +98,7 @@ public class UnitSprite : MonoBehaviour
     public Transform OtherFolder;
 
     int lastHealth = 0;
+    int lastMaxHealth = 0;
 
     internal CompleteSprite CompleteSprite { get => _CompleteSprite; set => _CompleteSprite = value; }
 
@@ -118,6 +120,15 @@ public class UnitSprite : MonoBehaviour
             return;
         HealthBarOrange.gameObject.SetActive(false);
         float healthFraction = unit.Unit.HealthPct;
+        if (HealthBar.fillRect != null)
+        {
+            var fill = HealthBar.fillRect.GetComponent<Image>();
+            if (fill != null)
+            {
+                int tier = CompanyInjuries.DamageTier(unit.Unit);
+                fill.color = tier == 1 ? Color.yellow : tier == 2 ? new Color(1f, .5f, 0f) : tier == 3 ? Color.red : Color.green;
+            }
+        }
         if ((healthFraction > .99f || healthFraction <= 0) && unit.Unit.TemporaryHealth == 0)
         {
             HealthBar.gameObject.SetActive(false);
@@ -140,6 +151,7 @@ public class UnitSprite : MonoBehaviour
         temporaryFill.gameObject.SetActive(unit.Unit.TemporaryHealth > 0);
         lastTemporaryHealth = unit.Unit.TemporaryHealth;
         lastHealth = unit.Unit.Health;
+        lastMaxHealth = unit.Unit.MaxHealth;
     }
 
     public void ShowDamagedHealthBar(Actor_Unit unit, int damage)
@@ -303,7 +315,7 @@ public class UnitSprite : MonoBehaviour
 
         goalScale *= actor.Unit.GetScale();
 
-        if (lastHealth != actor.Unit.Health || lastTemporaryHealth != actor.Unit.TemporaryHealth)
+        if (lastHealth != actor.Unit.Health || lastTemporaryHealth != actor.Unit.TemporaryHealth || lastMaxHealth != actor.Unit.MaxHealth)
             UpdateHealthBar(actor);
      
 

@@ -1,4 +1,17 @@
 // Added by this fork for the VoreWar mercenary-company conversion.
+// 2026-12-22: Estimate contract payout strength at 85% health without injury penalties.
+// 2026-12-19: Estimate percentage-based mana and magical defenses.
+// 2026-12-19: Estimate hand-injury damage penalties as percentages.
+// 2026-12-07: Reflect the revised baseline critical rate in power estimates.
+// 2026-12-07: Increase the Mantis power estimate after repeated animal and squad comparisons.
+// 2026-12-06: Account for the Mantis's combined pounce and double-melee threat.
+// 2026-12-04: Improve campaign progression, leader AP, and contract estimates.
+// 2026-12-01: Estimate percentage-based damage traits in formation power.
+// 2026-12-01: Classify self-directed trainer abilities as combat abilities.
+// 2026-11-30: Value slow melee mobility, natural armor and high-impact group spells.
+// 2026-11-30: Include weapon abilities as situational options in formation budgets.
+// 2026-11-29: Estimate improved animal natural-attack scaling.
+// 2026-11-29: Reflect caster-level summons in company and enemy power estimates.
 // 2026-11-28: Match the flatter weapon curve and two-grade graze probabilities.
 // 2026-11-20: Account for combat specialties, mana capacity and the revised weapon and critical baselines.
 // 2026-11-06: Score new summon, control, healing and area-vore spell options (spec 40C).
@@ -49,19 +62,24 @@ internal static class CompanyPower
         report.Strength=str;report.Agility=agi;report.Intelligence=intel;report.Voracity=vor;
         report.Parts["Combat stats (healthy)"]=(str+agi+intel+vor)*.30;
         report.Parts["Normal maximum HP"]=unit.MaxHealth*.20;
-        report.Parts["Species AP access"]=(unit.SpeciesSettings.GetBaseAP(unit.Race)-2)*3;
+        int baseAP = unit.HasTrait(Traits.VersatileLeader) ? 3 : unit.SpeciesSettings.GetBaseAP(unit.Race);
+        report.Parts["Species AP access"]=(baseAP-2)*3;
         var melee=unit.GetBestMelee();var ranged=unit.GetBestRanged();
         double meleeStat=traits.Contains(Traits.BoundWeapon)?intel:str;
         double rangedStat=traits.Contains(Traits.BoundWeapon)?intel:agi;
         if(traits.Contains(Traits.SpellBlade)){meleeStat+=intel*.5;rangedStat+=intel*.5;}
         if(traits.Contains(Traits.Finesse)){meleeStat=.8*str+.3*agi;rangedStat=meleeStat;}
         double statScale=60;
-        double m=Math.Max(1,(melee==null?2:melee.Damage)*(statScale+meleeStat)/statScale*(WarbandStats.IsAnimal(unit)?1:1.25)*WarbandStats.WeaponSpecialty(unit,false)*boosts.Outgoing.MeleeDamage+tier(TierEffect.MeleeDamage));
-        double r=ranged==null?0:Math.Max(1,ranged.Damage*(statScale+rangedStat)/statScale*WarbandStats.WeaponSpecialty(unit,true)*boosts.Outgoing.RangedDamage+tier(TierEffect.RangedDamage));
+        double m=((melee==null?2:melee.Damage)*(statScale+meleeStat)/statScale+(WarbandStats.IsAnimal(unit)?meleeStat/12:0))*(WarbandStats.IsAnimal(unit)?1:1.25)*WarbandStats.WeaponSpecialty(unit,false)*boosts.Outgoing.MeleeDamage;
+        double r=ranged==null?0:(ranged.Damage*(statScale+rangedStat)/statScale+(WarbandStats.IsAnimal(unit)?rangedStat/12:0))*WarbandStats.WeaponSpecialty(unit,true)*boosts.Outgoing.RangedDamage;
+        m=Math.Max(1,m+TieredTraits.DamageAdjustment(boosts.TierValues[(int)TierEffect.MeleeDamage],m));
+        if(ranged!=null) r=Math.Max(1,r+TieredTraits.DamageAdjustment(boosts.TierValues[(int)TierEffect.RangedDamage],r));
         if(traits.Contains(Traits.Feral))m*=3;
+        // A one-AP melee unit cannot close distance and attack in the same turn.
+        if(baseAP == 1 && ranged == null) m *= .65;
         double meleeAim=Math.Max(.05,Math.Min(.95,WeaponAim(melee)+tier(TierEffect.MeleeAccuracy)-boosts.Outgoing.MeleeShift*.10));
         double rangedAim=Math.Max(.05,Math.Min(.95,WeaponAim(ranged)+tier(TierEffect.RangedAccuracy)-boosts.Outgoing.RangedShift*.10));
-        double critical=Math.Max(0,Math.Min(1,.15+tier(TierEffect.CriticalChance)));
+        double critical=Math.Max(0,Math.Min(1,.20+tier(TierEffect.CriticalChance)));
         double criticalDamage = Config.CritDamageMod * boosts.Outgoing.CritDamageMult;
         double grazeDamage = Config.GrazeDamageMod * boosts.Outgoing.GrazeDamageMult;
         bool keenEye = traits.Contains(Traits.KeenEye);
@@ -69,12 +87,14 @@ internal static class CompanyPower
         r *= WeaponOutcomeFactor(rangedAim, critical, criticalDamage, grazeDamage, keenEye);
         if(ranged!=null)r+=Math.Min(8,ranged.Range)*.35;
         double weapons=Math.Max(m,r)+Math.Min(m,r)*.25;
-        double maxMana=Math.Max(0,(WarbandStats.IsMage(unit)?4:2)*unit.GetStatBase(Stat.Intelligence)*boosts.ManaMultiplier+tier(TierEffect.MaxMana)*unit.Level);
+        double baseMana=(WarbandStats.IsMage(unit)?4:2)*unit.GetStatBase(Stat.Intelligence)*boosts.ManaMultiplier;
+        double maxMana=Math.Max(0,baseMana+TieredTraits.DamageAdjustment((float)tier(TierEffect.MaxMana),baseMana));
         var spells=(unit.UseableSpells??new List<Spell>()).Where(s=>!s.IsRetired && s.ManaCost<=maxMana).GroupBy(s=>s.SpellType).Select(g=>g.First()).ToArray();
         double spellAim=Math.Max(.05,Math.Min(.95,.65+tier(TierEffect.MagicAccuracy)-boosts.Outgoing.MagicShift*.10));
-        var spellScores=spells.Select(s=>s.SpellType == SpellTypes.CinderField ? (8 + Math.Min(5, intel / 5)) * spellAim : s is DamageSpell?
-            Math.Max(1,(3+intel*.12+Math.Min(4,s.Tier)*2)*WarbandStats.MagicSpecialty(unit)*boosts.Outgoing.MagicDamage+tier(TierEffect.MagicDamage))*(s.Resistable?spellAim:1)+Math.Min(8,s.Range.Max)*.25+Math.Min(3,s.AreaOfEffect)*2:
-            s.SpellType == SpellTypes.Summon ? 10 + Math.Min(4, intel / 5) :
+        var spellScores=spells.Where(s => !s.IsWeaponAbility && !s.IsSelfAbility).Select(s=>s.SpellType == SpellTypes.CinderField ? (8 + Math.Min(5, intel / 5)) * spellAim : s is DamageSpell?
+            Math.Max(1,(3+intel*.12+Math.Min(4,s.Tier)*2)*WarbandStats.MagicSpecialty(unit)*boosts.Outgoing.MagicDamage+TieredTraits.DamageAdjustment(boosts.TierValues[(int)TierEffect.MagicDamage],(3+intel*.12+Math.Min(4,s.Tier)*2)*WarbandStats.MagicSpecialty(unit)*boosts.Outgoing.MagicDamage))*(s.Resistable?spellAim:1)+Math.Min(8,s.Range.Max)*.25+Math.Min(3,s.AreaOfEffect)*2:
+            s.SpellType == SpellTypes.Summon ? WarbandStats.SummonPowerTarget(unit, intel) * .9 :
+            s.SpellType == SpellTypes.MassValor || s.SpellType == SpellTypes.MassShield ? 12 + unit.Level * 1.2 :
             s.SpellType == SpellTypes.GateMaw ? 12 + Math.Min(5, intel / 5) :
             s.SpellType == SpellTypes.Trance ? 8 + Math.Min(4, intel / 8) :
             s.SpellType == SpellTypes.Mending ? 6 + Math.Min(3, intel / 10) :
@@ -83,12 +103,16 @@ internal static class CompanyPower
         // Most attacks spend all remaining AP: alternatives add flexibility, not another full attack.
         report.Parts["Weapon options"]=weapons>=magic?weapons:weapons*.25;
         report.Parts["Spell options"]=magic>weapons?magic:magic*.25;
+        // A group buff improves several allies, not just the caster's next action.
+        report.Parts["Group support"]=spells.Any(s => s.SpellType == SpellTypes.MassValor || s.SpellType == SpellTypes.MassShield)
+            ? 12 + unit.Level * .8 : 0;
         report.Parts["Mana endurance"]=spells.Length==0?0:Math.Min(120,maxMana)*.025;
+        report.Parts["Weapon abilities"] = spells.Any(s => s.IsWeaponAbility || s.IsSelfAbility) ? 2.5 : 0;
         report.Parts["Damage defenses"]=(1-boosts.Incoming.MeleeDamage)*5+(1-boosts.Incoming.RangedDamage)*3+(1-boosts.Incoming.MagicDamage)*3-
-            tier(TierEffect.PhysicalDamageReceived)*1.25-tier(TierEffect.MagicDamageReceived)*.9;
+            TieredTraits.DamageAdjustment(boosts.TierValues[(int)TierEffect.PhysicalDamageReceived],10+unit.Level*2)*1.25-TieredTraits.DamageAdjustment((float)tier(TierEffect.MagicDamageReceived),10+unit.Level*2)*.9;
         report.Parts["Evasion"]=-tier(TierEffect.AttackAccuracyReceived)*20+boosts.Incoming.MeleeShift*2+boosts.Incoming.RangedShift*2+boosts.Incoming.MagicShift*2;
         report.Parts["Injury protection"]=Enumerable.Range(0,4).Sum(i=>CompanyEquipment.Protection(unit,(CompanySlot)i))*.75;
-        report.Parts["Equipment armor / evasion"]=CompanyEquipment.ArmorClass(unit)*.8+CompanyEquipment.Evasion(unit)*20;
+        report.Parts["Armor / evasion"]=CompanyEquipment.ArmorClass(unit)*.8+CompanyEquipment.Evasion(unit)*20;
         report.Parts["Vore capability"]=!unit.Predator?0:vor*.05+tier(TierEffect.VoreAccuracy)*12+
             Log(boosts.Outgoing.VoreOddsMult)*3+Log(boosts.CapacityMult)*2+Log(boosts.Outgoing.DigestionRate)*2-Log(boosts.Outgoing.ChanceToEscape)*2;
         report.Parts["Vore survival"]=-tier(TierEffect.VoreAccuracyReceived)*12-Log(boosts.Incoming.VoreOddsMult)*3-
@@ -102,6 +126,7 @@ internal static class CompanyPower
             else if(TieredTraits.Find(trait)==null && !(TraitList.GetTrait(trait) is AbstractBooster) && !Included.Contains(trait))report.Unpriced.Add(TraitsMethods.DisplayName(trait));
         }
         report.Parts["Special / situational abilities"]=abilities;
+        if (unit.Race == Race.Mantis) report.Parts["Mantis pounce and double attack synergy"] = 15 + 2 * unit.Level;
         if(traits.Contains(Traits.Juggernaut))report.Availability*=.70; // Half the turns; defenses remain present.
         report.Total=Math.Round(Math.Max(1,report.Parts.Values.Sum()*report.Availability),2);
         return report;
@@ -128,9 +153,16 @@ internal static class CompanyPower
         double condition=Math.Min(1,(unit.GetStat(Stat.Strength)+unit.GetStat(Stat.Agility)+unit.GetStat(Stat.Intelligence)+unit.GetStat(Stat.Voracity))/
             Math.Max(1,healthy.Strength+healthy.Agility+healthy.Intelligence+healthy.Voracity));
         double hp=Math.Max(0,Math.Min(1,unit.LastingHealth/(double)Math.Max(1,unit.MaxHealth)));
-        double readiness=Math.Max(.1,1-CompanyInjuries.AccuracyPenalty(unit))*Math.Max(.1,1-CompanyInjuries.DamagePenalty(unit)/10.0)*
-            Math.Max(1,unit.SpeciesSettings.GetBaseAP(unit.Race)-CompanyInjuries.MovementPenalty(unit))/(double)unit.SpeciesSettings.GetBaseAP(unit.Race);
+        int baseAP = unit.HasTrait(Traits.VersatileLeader) ? 3 : unit.SpeciesSettings.GetBaseAP(unit.Race);
+        double readiness=Math.Max(.1,1-CompanyInjuries.AccuracyPenalty(unit))*Math.Max(.1,1-CompanyInjuries.DamagePenaltyFraction(unit))*
+            Math.Max(1,baseAP-CompanyInjuries.MovementPenalty(unit))/(double)baseAP;
         return Math.Round(healthy.Total*condition*Math.Sqrt(hp)*readiness,2);
+    }
+    // Price contracts at representative health without temporary or old injury penalties.
+    internal static double Payout(Unit unit, Report healthy)
+    {
+        if(unit.Downed || unit.Digested)return 0;
+        return Math.Round(healthy.Total*Math.Sqrt(.85),2);
     }
     internal static double FormationMultiplier(int count)=>1+Math.Min(.20,Math.Max(0,count-3)*.04);
     internal static double Force(IEnumerable<Unit> force)
@@ -146,7 +178,7 @@ internal static class CompanyPower
     static readonly HashSet<Traits> Included=new HashSet<Traits>{Traits.NaturalCaster,Traits.KeenEye}; // Available spells and weapon outcomes already priced.
     static readonly Dictionary<Traits,double> Special=new Dictionary<Traits,double>
     {
-        {Traits.Maul,3},{Traits.DoubleAttack,3},{Traits.FastCaster,3},{Traits.Pounce,4},
+        {Traits.Maul,3},{Traits.DoubleAttack,3},{Traits.FastCaster,3},{Traits.Pounce,4},{Traits.SlowReflexes,-3},
         {Traits.Frenzy,2},{Traits.ThrillSeeker,2},{Traits.Berserk,3},{Traits.Tenacious,3},
         {Traits.PackStrength,2},{Traits.PackDexterity,2},{Traits.PackMind,2},{Traits.PackVoracity,2},{Traits.PackTactics,5},
         {Traits.Paralyzer,3},{Traits.Stinger,2},{Traits.BoggingSlime,2},{Traits.Vampirism,2},{Traits.Biter,2},{Traits.VenomousBite,1},

@@ -1,4 +1,16 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-19: Show deployment errors above the campaign screen.
+// 2026-12-18: Validate actual active deployment, including a reserve leader.
+// 2026-12-11: Apply opted-in level-ups when returning to the campaign map.
+// 2026-12-06: Add campaign difficulty selection and score display.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-04: Move campaign controls into an Escape menu.
+// 2026-12-02: Show current expected rewards for active contracts.
+// 2026-11-30: Resume recorded battle starts as isolated research battles.
+// 2026-11-30: Add the town Trainer service.
+// 2026-11-29: Explain how battle-recording filenames are chosen.
+// 2026-11-29: Offer optional battle-start recordings when creating a company.
 // 2026-11-28: Launch and return from isolated research fixtures with current full-health pacing.
 // 2026-11-27: Show a visible map notice when a company member can level up.
 // 2026-11-25: Continue confirmed routes across days and show day transitions.
@@ -70,6 +82,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
     Text stageBanner;
     internal CompanyCampaign Campaign { get { return state; } }
     GameObject root, frame, headerBar, mapPage, setupPage, townPage, companyPage, navigation, townNavigation, statusPanel;
+    GameObject legacyControls, pauseMenu;
     CompanyCampaign state;
     readonly CompanyClock clock = new CompanyClock();
     Text heading, message, townHeading, companyText;
@@ -101,7 +114,9 @@ public sealed class CompanyCampaignView : MonoBehaviour
         if (!HasCampaignOptions) throw new InvalidOperationException("No active company options are available.");
         if (state.LeaderRevival != enabled) Mutate(() => state.LeaderRevival = enabled);
     }
-    Toggle ironman;
+    Toggle ironman, battleRecording;
+    CompanyDifficulty selectedDifficulty = CompanyDifficulty.Normal;
+    Button[] difficultyButtons;
     Button saveButton, townButton, mapButton, companyButton, contractsButton, recordsButton, retirementButton, dayButton, restOneButton, restChosenButton, resumeRestButton, cancelRestButton;
     string saveDirectory;
     public bool IsOpen { get { return root != null && root.activeSelf; } }
@@ -215,6 +230,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
     {
         if (navigation == null) return;
         bool visible = campaign && state != null && !setupPage.activeSelf;
+        if (legacyControls != null) legacyControls.SetActive(!visible || state.Preview);
         navigation.SetActive(visible); statusPanel.SetActive(visible);
         bool available = CanNavigate;
         mapButton.interactable = companyButton.interactable = contractsButton.interactable = recordsButton.interactable = available;
@@ -370,9 +386,10 @@ public sealed class CompanyCampaignView : MonoBehaviour
         levelUpNotice.gameObject.SetActive(false);
         message = Label(frame.transform, "", 480, 741, 545, 55, 15);
         stageBanner = Label(frame.transform, "", 30, 640, 1220, 20, 15);
-        Action(frame.transform, "Main menu", 80, 746, 130, ConfirmMainMenu);
-        Action(frame.transform, "Help", 222, 746, 100, () => missions.Help(0, setupPage.activeSelf || state == null, management.IsCreatingLeader));
-        Action(frame.transform, "Options", 334, 746, 120, OpenOptions);
+        legacyControls = Panel("Setup controls", frame.transform);
+        Action(legacyControls.transform, "Main menu", 80, 746, 130, ConfirmMainMenu);
+        Action(legacyControls.transform, "Help", 222, 746, 100, () => missions.Help(0, setupPage.activeSelf || state == null, management.IsCreatingLeader));
+        Action(legacyControls.transform, "Options", 334, 746, 120, OpenOptions);
         setupPage = Panel("Setup", frame.transform);
         Box(setupPage.transform, "Setup surface", 20, 104, 1240, 536, UITheme.Panel);
         var toggleGo = Panel("Ironman", setupPage.transform);
@@ -386,6 +403,17 @@ public sealed class CompanyCampaignView : MonoBehaviour
         float ironmanX = (1280 - 25 - 12 - ironmanWidth) / 2;
         Place(toggleGo, ironmanX, 255, 25, 25);
         Place(ironmanLabel.gameObject, ironmanX + 37, 251, ironmanWidth, 40);
+        var recordGo = Panel("Battle recordings", setupPage.transform);
+        var recordSurface = UITheme.Surface(recordGo, UITheme.Control, true);
+        battleRecording = recordGo.AddComponent<Toggle>(); battleRecording.targetGraphic = recordSurface;
+        var recordMark = Panel("Check", recordGo.transform); Place(recordMark, 5, 5, 15, 15);
+        battleRecording.graphic = recordMark.AddComponent<Image>(); battleRecording.isOn = false;
+        UITheme.StyleCheckmark(battleRecording); UITheme.StyleSelectable(battleRecording);
+        var recordLabel = Label(setupPage.transform, "Record battle starts for playtesting (The files will be named after your Company Name)", 0, 293, 800, 40, 17);
+        float recordWidth = Mathf.Ceil(recordLabel.preferredWidth) + 4;
+        float recordX = (1280 - 25 - 12 - recordWidth) / 2;
+        Place(recordGo, recordX, 297, 25, 25);
+        Place(recordLabel.gameObject, recordX + 37, 293, recordWidth, 40);
         var companyNameLabel = Label(setupPage.transform, "Company Name", 420, 145, 440, 30, 17);
         companyNameLabel.alignment = TextAnchor.MiddleCenter;
         var companyNameGo = Panel("Company name", setupPage.transform); Place(companyNameGo, 420, 181, 440, 42);
@@ -398,7 +426,17 @@ public sealed class CompanyCampaignView : MonoBehaviour
         companyPlaceholder.alignment = TextAnchor.MiddleCenter;
         companyPlaceholder.color = UITheme.Muted; companyNameField.placeholder = companyPlaceholder;
         DiceAction(setupPage.transform, 870, 181, 42, RandomizeCompanyName);
-        Action(setupPage.transform, "Create Company", 515, 310, 250, () => management.StartCreator(ironman.isOn, companyNameField.text));
+        var difficultyLabel = Label(setupPage.transform, "Difficulty", 420, 338, 440, 30, 17);
+        difficultyLabel.alignment = TextAnchor.MiddleCenter;
+        difficultyButtons = new Button[3];
+        var difficulties = new[] { CompanyDifficulty.Easier, CompanyDifficulty.Normal, CompanyDifficulty.Harder };
+        for (int i = 0; i < difficulties.Length; i++)
+        {
+            var choice = difficulties[i];
+            difficultyButtons[i] = Action(setupPage.transform, choice.ToString(), 400 + i * 165, 375, 150, () => SetDifficulty(choice));
+        }
+        SetDifficulty(CompanyDifficulty.Normal);
+        Action(setupPage.transform, "Create Company", 515, 438, 250, () => management.StartCreator(ironman.isOn, companyNameField.text, battleRecording.isOn, selectedDifficulty));
         mapPage = Panel("World map", frame.transform);
         var viewport = Panel("Map viewport", mapPage.transform); Place(viewport, 80, 156, 1120, 420);
         UITheme.Surface(viewport, UITheme.Background); viewport.AddComponent<RectMask2D>();
@@ -478,11 +516,22 @@ public sealed class CompanyCampaignView : MonoBehaviour
         townNavigation = Panel("Town services", frame.transform);
         Box(townNavigation.transform, "Service column", 20, 140, 205, 485, UITheme.Panel);
         Label(townNavigation.transform, "TOWN SERVICES", 30, 153, 185, 30, 17);
-        Action(townNavigation.transform, "Recruitment", 30, 200, 185, () => management.Recruit());
-        Action(townNavigation.transform, "Merchant", 30, 258, 185, () => management.Shop());
-        Action(townNavigation.transform, "Contracts", 30, 316, 185, () => missions.Contracts(true));
-        Action(townNavigation.transform, "Treatment", 30, 374, 185, () => Recovery.Treatment());
-        retirementButton = Action(townNavigation.transform, "Retire company", 30, 432, 185, () => missions.RetirementPreview());
+        Action(townNavigation.transform, "Recruitment", 30, 195, 185, () => management.Recruit());
+        Action(townNavigation.transform, "Merchant", 30, 245, 185, () => management.Shop());
+        Action(townNavigation.transform, "Trainer", 30, 295, 185, () => management.Trainer());
+        Action(townNavigation.transform, "Contracts", 30, 345, 185, () => missions.Contracts(true));
+        Action(townNavigation.transform, "Treatment", 30, 395, 185, () => Recovery.Treatment());
+        retirementButton = Action(townNavigation.transform, "Retire company", 30, 445, 185, () => missions.RetirementPreview());
+        pauseMenu = Panel("Campaign menu", frame.transform);
+        Box(pauseMenu.transform, "Dimmer", 0, 0, 1280, 800, new Color(0, 0, 0, .7f));
+        Box(pauseMenu.transform, "Menu", 425, 180, 430, 400, UITheme.Panel);
+        Label(pauseMenu.transform, "Menu", 455, 200, 370, 40, 25);
+        Action(pauseMenu.transform, "Resume", 455, 255, 370, () => pauseMenu.SetActive(false));
+        Action(pauseMenu.transform, "Save / Load", 455, 310, 370, () => { pauseMenu.SetActive(false); CompanySaveMenu.Show(this); });
+        Action(pauseMenu.transform, "Options", 455, 365, 370, () => { pauseMenu.SetActive(false); OpenOptions(); });
+        Action(pauseMenu.transform, "Help", 455, 420, 370, () => { pauseMenu.SetActive(false); missions.Help(); });
+        Action(pauseMenu.transform, "Main menu", 455, 475, 370, () => { pauseMenu.SetActive(false); ConfirmMainMenu(); });
+        pauseMenu.SetActive(false);
         statusPanel = Panel("Company status", frame.transform);
         Box(statusPanel.transform, "Status background", 80, 0, 1120, 72, UITheme.Panel);
         financesText = Label(statusPanel.transform, "", 96, 9, 330, 60, 17);
@@ -500,6 +549,12 @@ public sealed class CompanyCampaignView : MonoBehaviour
         headerBar.SetActive(page != setupPage);
         heading.gameObject.SetActive(page == mapPage);
         RefreshNavigation(page == townPage);
+    }
+    void SetDifficulty(CompanyDifficulty difficulty)
+    {
+        selectedDifficulty = difficulty;
+        var choices = new[] { CompanyDifficulty.Easier, CompanyDifficulty.Normal, CompanyDifficulty.Harder };
+        for (int i = 0; i < difficultyButtons.Length; i++) difficultyButtons[i].interactable = choices[i] != difficulty;
     }
     internal void ShowSetup() { Pages(setupPage); message.text = ""; stageBanner.text = ""; RandomizeCompanyName(); }
 
@@ -608,12 +663,14 @@ public sealed class CompanyCampaignView : MonoBehaviour
     {
         if (state.Battle != null && state.Battle.Phase != CompanyBattlePhase.Returned || state.Ended) { missions.Resume(); return; }
         if (CompanyRoadEvents.AwaitingChoice(state)) { missions.RoadEvent(); return; }
+        CompanyEconomy.ApplyAutomaticLevels(state);
         Pages(mapPage);
         stageBanner.text = ""; heading.text = "World map";
         BindMap();
         var active = state.Contracts.Where(c => c.Status == CompanyContractStatus.Active).ToArray();
+        double activePower = active.Length > 0 ? CompanyContracts.ActivePower(state) : 0;
         contractList.text = "Active contracts: " + active.Length + "\n" +
-            string.Join("    |    ", active.Take(3).Select(c => "Rating " + c.Rating + " · " + c.Reward + " gold · day " + (c.Deadline + 1) +
+            string.Join("    |    ", active.Take(3).Select(c => CompanyContracts.DifficultyName(state, c, activePower) + " · " + CompanyContracts.ExpectedReward(state, c, activePower) + " gold estimated · day " + (c.Deadline + 1) +
                 " · (" + c.Tile % state.Width + ", " + c.Tile / state.Width + ")").ToArray()) + (active.Length > 3 ? "    More in Contracts." : "");
         saveButton.interactable = !travelling;
         dayButton.interactable = !travelling;
@@ -725,13 +782,40 @@ public sealed class CompanyCampaignView : MonoBehaviour
             session.RestoreServices(); state = null; ActiveView = null; owner.UI.SetActive(true); throw;
         }
     }
+    internal void StartRecordedBattle(CompanyCampaign company)
+    {
+        if (company == null || !company.InBattle || company.Battle == null || company.Battle.Tactical == null)
+            throw new InvalidOperationException("This recording does not contain a battle in progress.");
+        CompanyEconomy.Bind(company);
+        CompanyBattleSnapshot.Bind(company);
+        company.Validate(); CompanyBattleSnapshot.Validate(company);
+        state = company; ActiveView = this; root.SetActive(false); owner.UI.SetActive(false);
+        var session = new CompanyBattleSession(this, state, true);
+        try { session.Resume(); }
+        catch
+        {
+            if (State.GameManager.CurrentScene == State.GameManager.TacticalMode) State.GameManager.ReturnFromCompanyBattle();
+            session.RestoreServices(); state = null; ActiveView = null; owner.UI.SetActive(true); throw;
+        }
+    }
+    void ShowDeploymentError(string message)
+    {
+        var box = State.GameManager.CreateDialogBox();
+        box.SetData(null, "OK", "", message);
+        box.No.gameObject.SetActive(false);
+    }
     internal void LaunchBattle()
     {
         if (state.Battle == null || state.Battle.Phase != CompanyBattlePhase.Deployment) return;
-        int activeCount = state.Members.Count(m => !m.Reserve || m.CharacterId == state.LeaderId);
+        int activeCount = state.Members.Count(m => !m.Reserve);
+        if (activeCount == 0)
+        {
+            ShowDeploymentError("You must have at least one active combatant before starting a battle.");
+            return;
+        }
         if (activeCount > CompanyBattleSession.MaximumCampaignBattleForceSize)
         {
-            State.GameManager.CreateMessageBox("You currently have " + activeCount + " active mercenaries. You are only allowed to deploy " +
+            ShowDeploymentError("You currently have " + activeCount + " active mercenaries. You are only allowed to deploy " +
                 CompanyBattleSession.MaximumCampaignBattleForceSize + ".");
             return;
         }
@@ -745,7 +829,7 @@ public sealed class CompanyCampaignView : MonoBehaviour
                 if (!state.Move(battle.TargetTile)) throw new InvalidOperationException("Not enough actions to reach the target.");
                 state.Battle = battle; battle.PositionCommitted = true;
             }
-            battle.DeployedIds = state.Members.Where(m => !m.Reserve || m.CharacterId == state.LeaderId).Select(m => m.CharacterId).ToArray();
+            battle.DeployedIds = state.Members.Where(m => !m.Reserve).Select(m => m.CharacterId).ToArray();
         });
         var deployment = CompanySnapshot.Take(state);
         var session = new CompanyBattleSession(this, state); root.SetActive(false);
@@ -771,6 +855,12 @@ public sealed class CompanyCampaignView : MonoBehaviour
                 return;
             }
             optionsOpen = false; root.SetActive(true); RefreshNavigation(optionsTownServices, optionsCampaign);
+        }
+        if (state != null && !state.Preview && root.activeInHierarchy && !State.GameManager.ActiveInput && Input.GetButtonDown("Menu"))
+        {
+            pauseMenu.SetActive(!pauseMenu.activeSelf);
+            if (pauseMenu.activeSelf) pauseMenu.transform.SetAsLastSibling();
+            return;
         }
         if (returnedCampaign == null) return;
         if (returningSession.IsResearch)

@@ -1,5 +1,7 @@
 ﻿public enum StatusEffectType
 {
+    // Modified for the VoreWar mercenary-company conversion, 2026-12-01: add trainer ability effects. See CHANGES.md and License.txt.
+    // 2026-11-29: add Deflect.
     /// <summary>Reduces damage taken from attacks by 25%.</summary>
     Shielded = 0,
     /// <summary>Heals up to 20% of max health per turn.</summary>
@@ -98,5 +100,12 @@
     Gorging = 49,
     /// <summary>Prevents movement.</summary>
     Stunned = 50,
+    /// <summary>Reduces ranged weapon damage.</summary>
+    Deflect = 51,
+    GutPunched = 52,
+    Defending = 53,
+    Rushing = 54,
+    PinnedDown = 55,
+    Suppressed = 56,
 }
 

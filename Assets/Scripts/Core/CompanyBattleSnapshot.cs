@@ -1,4 +1,11 @@
 // Added by the VoreWar mercenary-company conversion fork.
+// 2026-12-01: Preserve trainer ability cooldowns in battle snapshots.
+// 2026-12-01: Preserve Hard Skin wear during battle saves.
+// 2026-11-30: Validate and preserve queued additional post-battle events.
+// 2026-11-30: Preserve prey-carrier reaction history in tactical snapshots.
+// 2026-11-30: Preserve weapon ability cooldowns in battle saves.
+// 2026-11-30: Verify Glue Bomb cooldown survives battle saves.
+// 2026-11-29: Verify temporary Opossum recovery state survives battle saves.
 // 2026-11-28: Verify the swallowed-at-zero-health flag survives battle saves.
 // 2026-11-25: Preserve fractional absorption healing in battle snapshots.
 // 2026-11-20: Verify fractional damage and mana regeneration survive tactical saves.
@@ -28,7 +35,8 @@ internal static class CompanyBattleSnapshot
             throw new InvalidOperationException("Invalid saved post-battle evidence version.");
         if (state.Battle != null && (state.Battle.Phase == CompanyBattlePhase.PostBattleEvent && state.Battle.PostBattleEvent == null ||
             state.Battle.Phase == CompanyBattlePhase.PostBattleGrudgeEvent && state.Battle.GrudgeEvent == null ||
-            !ValidPostBattleEvent(state, state.Battle.PostBattleEvent, false) || !ValidPostBattleEvent(state, state.Battle.GrudgeEvent, true)))
+            !ValidPostBattleEvent(state, state.Battle.PostBattleEvent, false) || !ValidPostBattleEvent(state, state.Battle.GrudgeEvent, true) ||
+            (state.Battle.AdditionalPostBattleEvents != null && state.Battle.AdditionalPostBattleEvents.Any(e => e == null || !ValidPostBattleEvent(state, e, false)))))
             throw new InvalidOperationException("Invalid saved post-battle event.");
         if (!state.InBattle) return;
         var battle = state.Battle;
@@ -64,7 +72,8 @@ internal static class CompanyBattleSnapshot
             source.Battle.Summary != copy.Battle.Summary ||
             !(source.Battle.DeployedIds == null ? copy.Battle.DeployedIds == null : copy.Battle.DeployedIds != null && source.Battle.DeployedIds.SequenceEqual(copy.Battle.DeployedIds)) ||
             !CompanyPostBattleEvent.Same(source.Battle.PostBattleEvent, copy.Battle.PostBattleEvent) ||
-            !CompanyPostBattleEvent.Same(source.Battle.GrudgeEvent, copy.Battle.GrudgeEvent)))
+            !CompanyPostBattleEvent.Same(source.Battle.GrudgeEvent, copy.Battle.GrudgeEvent) ||
+            !SameAdditionalEvents(source.Battle.AdditionalPostBattleEvents, copy.Battle.AdditionalPostBattleEvents)))
             throw new InvalidOperationException("Battle result or post-battle event changed while saving.");
         if (!source.InBattle) return;
         Validate(copy);
@@ -84,18 +93,23 @@ internal static class CompanyBattleSnapshot
             var x = a.units[i]; var y = b.units[i];
             if (!CompanyBattleEvidence.Same(x.Evidence, y.Evidence))
                 throw new InvalidOperationException("Battle evidence changed while saving.");
-            if (x.Position.x != y.Position.x || x.Position.y != y.Position.y || x.Movement != y.Movement ||
-                x.Unit.Health != y.Unit.Health || x.Unit.TemporaryHealth != y.Unit.TemporaryHealth || x.Unit.Downed != y.Unit.Downed ||
+            if (x.OpportunityAttacksSinceSwallow != y.OpportunityAttacksSinceSwallow || x.Position.x != y.Position.x || x.Position.y != y.Position.y || x.Movement != y.Movement ||
+                x.Unit.Health != y.Unit.Health || x.Unit.TemporaryHealth != y.Unit.TemporaryHealth || x.Unit.Downed != y.Unit.Downed || x.Unit.OpossumRecoveryTurns != y.Unit.OpossumRecoveryTurns || x.Unit.HardSkinWear != y.Unit.HardSkinWear ||
                 x.Unit.Digested != y.Unit.Digested || x.Fled != y.Fled || (x.SelfPrey == null) != (y.SelfPrey == null) ||
                 (x.SelfPrey != null && (x.SelfPrey.TurnsDigested != y.SelfPrey.TurnsDigested || x.SelfPrey.Location != y.SelfPrey.Location ||
                  x.SelfPrey.SwallowedAtZeroHealth != y.SelfPrey.SwallowedAtZeroHealth)))
                 throw new InvalidOperationException("Battle unit state changed while saving.");
-            if (x.Unit.Mana != y.Unit.Mana || x.Unit.ManaRegenRemainder != y.Unit.ManaRegenRemainder || x.Unit.DamageRemainderMillionths != y.Unit.DamageRemainderMillionths || x.Unit.AbsorptionHealingRemainderMillionths != y.Unit.AbsorptionHealingRemainderMillionths || x.Unit.Barrier != y.Unit.Barrier || x.Unit.MaxBarrier != y.Unit.MaxBarrier ||
+            if (x.Unit.PushCooldown != y.Unit.PushCooldown || x.Unit.CalledShotCooldown != y.Unit.CalledShotCooldown || x.Unit.GlueBombCooldown != y.Unit.GlueBombCooldown || x.Unit.GutPunchCooldown != y.Unit.GutPunchCooldown || x.Unit.DefendCooldown != y.Unit.DefendCooldown || x.Unit.RushCooldown != y.Unit.RushCooldown || x.Unit.PinDownCooldown != y.Unit.PinDownCooldown || x.Unit.SuppressCooldown != y.Unit.SuppressCooldown || x.Unit.Mana != y.Unit.Mana || x.Unit.ManaRegenRemainder != y.Unit.ManaRegenRemainder || x.Unit.DamageRemainderMillionths != y.Unit.DamageRemainderMillionths || x.Unit.AbsorptionHealingRemainderMillionths != y.Unit.AbsorptionHealingRemainderMillionths || x.Unit.Barrier != y.Unit.Barrier || x.Unit.MaxBarrier != y.Unit.MaxBarrier ||
                 x.Unit.TempBoosts.HealthBoost != y.Unit.TempBoosts.HealthBoost || x.Unit.TempBoosts.ManaBoost != y.Unit.TempBoosts.ManaBoost || x.Unit.TempBoosts.ExtraAttacks != y.Unit.TempBoosts.ExtraAttacks ||
                 !x.Unit.ItemUses.SequenceEqual(y.Unit.ItemUses) || !x.Unit.ItemCooldowns.SequenceEqual(y.Unit.ItemCooldowns) ||
                 x.Unit.StatusEffects.Count != y.Unit.StatusEffects.Count || x.Unit.StatusEffects.Where((s, n) =>
                     s.Type != y.Unit.StatusEffects[n].Type || s.Duration != y.Unit.StatusEffects[n].Duration || s.Strength != y.Unit.StatusEffects[n].Strength).Any())
                 throw new InvalidOperationException("Battle resources or effects changed while saving.");
         }
+    }
+    static bool SameAdditionalEvents(System.Collections.Generic.List<CompanyPostBattleEvent> a, System.Collections.Generic.List<CompanyPostBattleEvent> b)
+    {
+        if (a == null || b == null) return a == b;
+        return a.Count == b.Count && !a.Where((entry, index) => !CompanyPostBattleEvent.Same(entry, b[index])).Any();
     }
 }

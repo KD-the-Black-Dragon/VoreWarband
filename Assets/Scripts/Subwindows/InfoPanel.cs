@@ -1,4 +1,5 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-07: Show remaining Opossum recovery time in unit inspection.
 // 2026-11-25: Show compact injury names and status entries.
 // 2026-11-12: Show only the accumulated-damage status name in tactical inspection.
 // 2026-11-12: Clear invalid tactical inspection state instead of displaying stale units.
@@ -561,7 +562,7 @@ public class InfoPanel
             if (unit.SavedCopy != null && unit.SavedVillage != null)
                 sb.AppendLine($"Imprinted");
             if (actor?.Surrendered ?? false)
-                sb.AppendLine("Unit is downed for the remainder of this battle.");
+                sb.AppendLine(unit.OpossumRecoveryTurns > 0 ? "Unit is downed for " + Math.Max(1, unit.OpossumRecoveryTurns - 1) + " more turns." : "Unit is downed.");
             string traits = unit.ListTraits(!(TacticalUtilities.IsUnitControlledByPlayer(unit) && TacticalUtilities.PlayerCanSeeTrueSide(unit)));
             if (Config.RaceTraitsEnabled == false && (traits == ""))
                 sb.AppendLine("Race Traits disabled");

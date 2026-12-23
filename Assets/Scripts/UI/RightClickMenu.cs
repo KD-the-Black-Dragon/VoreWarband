@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-11-30: Show weapon ability hit chances and availability.
+// 2026-11-30: Show Glue Bomb's remaining cooldown in spell choices.
+// 2026-11-29: Disable spell choices when an enemy is adjacent.
 // 2026-11-23: Disable summon choices when the side’s battle allowance is exhausted.
 // 2026-11-05: Align vore command eligibility with the downed-prey capacity rule.
 // See CHANGES.md and License.txt for GPL-3.0 terms.
@@ -269,7 +272,7 @@ public class RightClickMenu : MonoBehaviour
         if (target.Surrendered)
         {
             foreach (var spell in actor.Unit.UseableSpells.Where(spell => spell.AllowsDownedTarget && spell.AcceptibleTargets.Contains(AbilityTargets.Enemy)))
-                currentButton = AddSpell(spell, actor, target, currentButton, range, target.GetMagicChance(actor, spell));
+                currentButton = AddSpell(spell, actor, target, currentButton, range, spell.HitChance(actor, target));
         }
         int damage = actor.PreviewWeaponDamageAgainstTarget(target, false);
         if (!target.Surrendered && (!TacticalUtilities.IsUnitControlledByPlayer(target.Unit) || Config.AllowInfighting ||  (!State.GameManager.TacticalMode.AIDefender && !State.GameManager.TacticalMode.AIAttacker)))
@@ -294,7 +297,7 @@ public class RightClickMenu : MonoBehaviour
                         else if (spell == SpellList.Bind && target.Unit.Type != UnitType.Summon)
                             AddSpell(spell, actor, target, currentButton, range, 0);
                         else
-                            currentButton = AddSpell(spell, actor, target, currentButton, range, target.GetMagicChance(actor, spell));
+                            currentButton = AddSpell(spell, actor, target, currentButton, range, spell.HitChance(actor, target));
                     }
                 }
             }
@@ -470,12 +473,14 @@ public class RightClickMenu : MonoBehaviour
     {
         int ModifiedManaCost = spell.ManaCost +
                     (spell.ManaCost * (actor.Unit.GetStatusEffect(StatusEffectType.SpellForce) != null ? actor.Unit.GetStatusEffect(StatusEffectType.SpellForce).Duration / 10 : 0));
-        if (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree)
+        if (!spell.AvailableFor(actor))
+            Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name} ({spell.UnavailableReason(actor)})";
+        else if (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree)
             Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name} {(spell.Resistable ? Mathf.Round(100 * spellChance).ToString() : "100")}%";
         else
             Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name} (no mana)";
         Buttons[currentButton].onClick.AddListener(() => spell.TryCast(actor, target));
-        if (!spell.AvailableFor(actor) || ((range < spell.Range.Min || range > spell.Range.Max || actor.Unit.Mana < ModifiedManaCost) && !spell.IsFree))
+        if (!spell.CanCastFrom(actor, actor.Position) || ((range < spell.Range.Min || range > spell.Range.Max || actor.Unit.Mana < ModifiedManaCost) && !spell.IsFree))
             Buttons[currentButton].interactable = false;
         Buttons[currentButton].onClick.AddListener(FinishAction);
         currentButton++;
@@ -488,13 +493,13 @@ public class RightClickMenu : MonoBehaviour
             (spell.ManaCost * (actor.Unit.GetStatusEffect(StatusEffectType.SpellForce) != null ? actor.Unit.GetStatusEffect(StatusEffectType.SpellForce).Duration/10 : 0));
 
         if (!spell.AvailableFor(actor))
-            Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name} (limit reached)";
+            Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name} ({spell.UnavailableReason(actor)})";
         else if (actor.Unit.Mana >= ModifiedManaCost || spell.IsFree)
             Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name}";
         else
             Buttons[currentButton].GetComponentInChildren<Text>().text = $"{spell.Name} (no mana)";
         Buttons[currentButton].onClick.AddListener(() => spell.TryCast(actor, location));
-        if (!spell.AvailableFor(actor) || ((range < spell.Range.Min || range > spell.Range.Max || actor.Unit.Mana < ModifiedManaCost) && !spell.IsFree))
+        if (!spell.CanCastFrom(actor, actor.Position) || ((range < spell.Range.Min || range > spell.Range.Max || actor.Unit.Mana < ModifiedManaCost) && !spell.IsFree))
             Buttons[currentButton].interactable = false;
         Buttons[currentButton].onClick.AddListener(FinishAction);
         currentButton++;

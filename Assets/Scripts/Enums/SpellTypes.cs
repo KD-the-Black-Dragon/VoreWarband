@@ -1,4 +1,7 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-01: Add warrior and archer trainer abilities.
+// 2026-11-30: Add weapon-based Push and Called Shot abilities.
+// 2026-11-29: Add group protection and ranged-deflection spell identities.
 // 2026-11-06: Add the area-denial Cinder Field spell identity (spec 40C).
 // See CHANGES.md and License.txt for GPL-3.0 terms.
 public enum SpellTypes
@@ -82,5 +85,16 @@ public enum SpellTypes
     SweepingSwallow = 119,
     DivineNova = 120,
     CinderField = 121,
+    Deflect = 122,
+    MassValor = 123,
+    MassShield = 124,
+    MassDeflect = 125,
+    Push = 126,
+    CalledShot = 127,
+    GutPunch = 128,
+    Defend = 129,
+    Rush = 130,
+    PinDown = 131,
+    Suppress = 132,
 }
 

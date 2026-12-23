@@ -1,4 +1,25 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-22: Return removable equipment when a member is dismissed.
+// 2026-12-18: Let the leader switch between active and reserve in the company roster.
+// 2026-12-11: Show the leader's injuries in the company roster.
+// 2026-12-11: Show drag instructions and live drop positions on automation priorities.
+// 2026-12-11: Add per-member automatic level-up priorities with drag-and-drop ordering.
+// 2026-12-07: Show unlocks through the ninth weapon tier.
+// 2026-12-07: Show notices when old injuries develop.
+// 2026-12-06: Add campaign difficulty selection and score display.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-06: Apply selected leader focus through the starting-loadout rules.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-04: Improve campaign progression, leader AP, and contract estimates.
+// 2026-12-03: Offer direct weapon assignment and describe instant training.
+// 2026-12-02: Show trainer portraits and offer immediate armor assignment.
+// 2026-12-01: List universal training and assign it directly to company members.
+// 2026-12-01: Offer universal skill training and show trained skills on member status pages.
+// 2026-11-30: Move spell learning to the trainer and assign purchases directly to characters.
+// 2026-11-29: Apply the campaign's battle-recording preference.
 // 2026-11-25: Include accumulated damage in the member injury overview.
 // 2026-11-20: Show recruit innate spells and their quoted recruitment value.
 // 2026-11-13: Reduce roster header spacing and move paging to the panel's lower edge.
@@ -44,8 +65,10 @@
 // 2026-11-03: Implement four active stats and agreed combat rules (spec 29).
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 using TMPro;
 
 internal sealed class CompanyManagementUI
@@ -59,7 +82,11 @@ internal sealed class CompanyManagementUI
     CustomizerPanel creator;
     int offset, rosterOffset;
     bool townLayout;
+    Transform listContent;
+    float listTop;
+    readonly Dictionary<string, float> listPositions = new Dictionary<string, float>();
     int shopCategory = -1;
+    int trainerCategory;
     public CompanyManagementUI(CompanyCampaignView owner, Transform parent)
     { view = owner; Page = view.Panel("People and economy", parent); }
     CompanyCampaign State { get { return view.Campaign; } }
@@ -68,6 +95,7 @@ internal sealed class CompanyManagementUI
     internal void Clear(string title, bool townServices = false, bool campaign = true)
     {
         pageRevision++;
+        listContent = null;
         townLayout = townServices;
         view.ShowManagement(townServices, campaign);
         foreach (Transform child in Page.transform) { child.gameObject.SetActive(false); UnityEngine.Object.Destroy(child.gameObject); }
@@ -77,13 +105,38 @@ internal sealed class CompanyManagementUI
     }
     float ContentX(float x) { return townLayout ? 250 + (x - 30) * .81f : x; }
     float ContentWidth(float w) { return townLayout ? w * .81f : w; }
+    internal void BeginList(string key, float top, float height, float contentHeight)
+    {
+        var viewport = view.Panel("Scrollable list", Page.transform);
+        view.Place(viewport, 0, top, 1250, height);
+        UITheme.Surface(viewport, new Color(0, 0, 0, 0));
+        viewport.AddComponent<RectMask2D>();
+        var scroll = viewport.AddComponent<ScrollRect>();
+        scroll.viewport = viewport.GetComponent<RectTransform>(); scroll.horizontal = false; scroll.vertical = true;
+        scroll.inertia = false; scroll.movementType = ScrollRect.MovementType.Clamped; scroll.scrollSensitivity = 36;
+        var content = view.Panel("Entries", viewport.transform);
+        view.Place(content, 0, 0, 1230, Mathf.Max(height, contentHeight));
+        scroll.content = content.GetComponent<RectTransform>();
+        var track = view.Panel("Scrollbar", Page.transform);
+        view.Place(track, 1235, top, 14, height); UITheme.Surface(track, UITheme.Background);
+        var handle = view.Panel("Handle", track.transform); UITheme.Stretch(handle.GetComponent<RectTransform>());
+        var bar = track.AddComponent<Scrollbar>(); bar.handleRect = handle.GetComponent<RectTransform>();
+        bar.targetGraphic = UITheme.Surface(handle, UITheme.Accent); bar.direction = Scrollbar.Direction.BottomToTop;
+        UITheme.StyleSelectable(bar); scroll.verticalScrollbar = bar; scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+        float position; scroll.verticalNormalizedPosition = listPositions.TryGetValue(key, out position) ? position : 1f;
+        scroll.onValueChanged.AddListener(value => listPositions[key] = value.y);
+        listContent = content.transform; listTop = top;
+    }
+    internal void EndList() { listContent = null; }
+    Transform DrawingParent { get { return listContent == null ? Page.transform : listContent; } }
+    float DrawingY(float y) { return listContent == null ? y : y - listTop; }
     internal void Text(string text, float x, float y, float w, float h, int size = 18)
-    { view.Label(Page.transform, text, ContentX(x), y, ContentWidth(w), h, size); }
+    { view.Label(DrawingParent, text, ContentX(x), DrawingY(y), ContentWidth(w), h, size); }
     internal void Button(string text, float x, float y, float w, Action callback, bool enabled = true)
-    { view.Action(Page.transform, text, ContentX(x), y, ContentWidth(w), callback, enabled); }
+    { view.Action(DrawingParent, text, ContentX(x), DrawingY(y), ContentWidth(w), callback, enabled); }
     void RosterButton(string text, float x, float y, float width, Action callback, bool enabled = true)
     {
-        var button = view.Action(Page.transform, text, ContentX(x + 3), y, ContentWidth(width - 6), callback, enabled);
+        var button = view.Action(DrawingParent, text, ContentX(x + 3), DrawingY(y), ContentWidth(width - 6), callback, enabled);
         var rect = button.GetComponent<RectTransform>();
         rect.sizeDelta = new Vector2(rect.sizeDelta.x, 34);
         var label = button.GetComponentInChildren<Text>();
@@ -94,7 +147,7 @@ internal sealed class CompanyManagementUI
     }
     void Portrait(CompanyCharacter character, float x, float y, float scale = .9f)
     {
-        var go = view.Panel("Character portrait", Page.transform); view.Place(go, ContentX(x) + 38, y + 22 + 30 * scale, 0, 0);
+        var go = view.Panel("Character portrait", DrawingParent); view.Place(go, ContentX(x) + 38, DrawingY(y) + 22 + 30 * scale, 0, 0);
         go.transform.localScale = new Vector3(scale, scale, 1);
         var display = go.AddComponent<UIUnitSprite>();
         display.Name = view.Label(go.transform, "", 0, 0, 1, 1);
@@ -105,7 +158,7 @@ internal sealed class CompanyManagementUI
     void RosterRow(float y, float height)
     {
         // Backplates stay behind every paper doll, including parts extending beyond one row.
-        view.Box(Page.transform, "Roster surface", ContentX(24), y - 3, ContentWidth(1192), height,
+        view.Box(DrawingParent, "Roster surface", ContentX(24), DrawingY(y - 3), ContentWidth(1192), height,
             UITheme.Row).transform.SetSiblingIndex(1);
     }
     void Change(Action operation, Action redraw)
@@ -114,12 +167,14 @@ internal sealed class CompanyManagementUI
         catch { redraw(); throw; } // Refresh the page after a rejected action.
         redraw();
     }
-    public void StartCreator(bool ironman, string companyName)
+    public void StartCreator(bool ironman, string companyName, bool recordBattleStarts, CompanyDifficulty difficulty)
     {
         if (CompanyEconomy.Sapients.Length == 0) throw new InvalidOperationException(SpeciesPolicy.UnavailableMessage);
         companyName = (companyName ?? "").Trim();
         if (companyName.Length > 64) throw new InvalidOperationException("Company names can be up to 64 characters.");
         draftWorld = CompanyCampaign.Generate(BitConverter.ToInt32(Guid.NewGuid().ToByteArray(), 0), ironman);
+        draftWorld.Difficulty = difficulty;
+        draftWorld.RecordBattleStarts = recordBattleStarts;
         draftWorld.CompanyName = CompanyHistoryStore.CompanyName(companyName);
         MakeDraft(CompanyEconomy.Sapients[0]);
     }
@@ -131,11 +186,8 @@ internal sealed class CompanyManagementUI
     }
     void Focus(int value)
     {
-        draft.Focus = value;
-        for (int i = 5; i < 9; i++) draft.Unit.SetItem(null, i);
-        draft.Unit.SetItem(CompanyEquipment.Create(value == 1 ? "weapon.bow" : "weapon.mace"), value == 1 ? 6 : 5);
-        if (value == 2) draft.Unit.SetItem(CompanyEquipment.Create("spell.bolt"), 7);
-        draft.Unit.UpdateSpells(); Creator();
+        CompanyEconomy.ChangeLeaderFocus(draftWorld, draft, value);
+        Creator();
     }
     void Creator()
     {
@@ -216,19 +268,20 @@ internal sealed class CompanyManagementUI
     {
         offset = Math.Max(0, page); var town = Town(); Clear("Recruitment — " + town.Name, true);
         var offers = CompanyEconomy.Offers(State, town).ToArray();
-        for (int i = 0; i < 4 && offset + i < offers.Length; i++)
+        offset = 0;
+        BeginList("recruits", 155, 410, offers.Length * 70);
+        for (int i = 0; i < offers.Length; i++)
         {
-            var c = offers[offset + i]; int y = 190 + i * 84;
-            RosterRow(y, 80);
-            Portrait(c, 30, y);
+            var c = offers[i]; int y = 155 + i * 70;
+            RosterRow(y, 67);
+            Portrait(c, 30, y, .65f);
             Text(c.Unit.Name + " — " + SpeciesPolicy.DisplayName(c.Unit.Race) + "  Lv" + c.Unit.Level + "  " + CompanyEconomy.Wage(State, c) + "/week" +
-                (c.Employment == CompanyEmployment.Former ? " [Former member]" : "") + "\nTraits: " + TraitNames(c.Unit) + "\n" + HireQuote(c), 150, y, 680, 77, 15);
+                (c.Employment == CompanyEmployment.Former ? " [Former member]" : "") + "\nTraits: " + TraitNames(c.Unit) + "\n" + HireQuote(c), 130, y, 700, 66, 14);
             int price = CompanyEconomy.HirePrice(State, c);
             Button("Details", 850, y, 150, () => CandidateDetails(c.Id));
             Button("Hire: " + price, 1020, y, 190, () => Change(() => CompanyEconomy.Hire(State, c, town), () => Recruit(offset)), State.Gold >= price && !State.Busy);
         }
-        Button("Previous", 30, 550, 160, () => Recruit(offset - 4), offset > 0);
-        Button("Next", 205, 550, 160, () => Recruit(offset + 4), offset + 4 < offers.Length);
+        EndList();
     }
     public void Company(int page = -1)
     {
@@ -238,32 +291,30 @@ internal sealed class CompanyManagementUI
         var summaries = roster.Select(RosterSummary).ToArray();
         var settings = new TextGenerationSettings
         {
-            font = Resources.GetBuiltinResource<Font>("Arial.ttf"), fontSize = 17, lineSpacing = 1,
+            font = Resources.GetBuiltinResource<Font>("Arial.ttf"), fontSize = 15, lineSpacing = 1,
             richText = true, scaleFactor = 1, generationExtents = new Vector2(605, 0),
             horizontalOverflow = HorizontalWrapMode.Wrap, verticalOverflow = VerticalWrapMode.Overflow
         };
         var generator = new TextGenerator();
-        int rowHeight = Math.Max(82, (int)Math.Ceiling(summaries.Select(s => generator.GetPreferredHeight(s, settings)).DefaultIfEmpty(0).Max()) + 6);
-        int pageSize = Math.Max(1, Math.Min(5, 445 / rowHeight));
-        if (rosterOffset >= roster.Length) rosterOffset = 0;
-        rosterOffset = Math.Max(0, rosterOffset / pageSize * pageSize);
-        for (int i = 0; i < pageSize && rosterOffset + i < roster.Length; i++)
+        int rowHeight = Math.Max(78, (int)Math.Ceiling(summaries.Select(s => generator.GetPreferredHeight(s, settings)).DefaultIfEmpty(0).Max()) + 6);
+        rosterOffset = 0;
+        BeginList("company", 140, 478, roster.Length * rowHeight);
+        for (int i = 0; i < roster.Length; i++)
         {
-            var c = roster[rosterOffset + i]; var member = State.Members.Find(m => m.CharacterId == c.Id); int y = 140 + i * rowHeight;
+            var c = roster[i]; var member = State.Members.Find(m => m.CharacterId == c.Id); int y = 140 + i * rowHeight;
             RosterRow(y, rowHeight - 3);
             bool leader = c.Id == State.LeaderId, ready = c.Unit.HasEnoughExpToLevelUp();
-            Portrait(c, 30, y);
-            Text(summaries[rosterOffset + i], 112, y, 605, rowHeight - 5, 17);
-            RosterButton(leader ? "Always active" : member.Reserve ? "Reserve" : "Active", 735, y, 130, () => Change(() => member.Reserve = !member.Reserve, () => Company()), !leader && !State.InBattle && !State.Busy);
+            Portrait(c, 30, y, .75f);
+            Text(summaries[i], 112, y, 605, rowHeight - 5, 15);
+            RosterButton(member.Reserve ? "Reserve" : "Active", 735, y, 130, () => Change(() => member.Reserve = !member.Reserve, () => Company()), !State.InBattle && !State.Busy);
             RosterButton("Status", 880, y, 140, () => MemberStatus(c.Id));
-            if (ready) RosterButton("Level up!", 1035, y, 180, () => ChooseLevel(c.Id), !State.Busy);
+            if (ready) RosterButton("Level up!", 1035, y, 180, () => ChooseLevel(c.Id, true), !State.Busy);
             if (leader ? State.UpkeepDebt > 0 : c.Debt > 0)
                 RosterButton(leader ? "Pay Upkeep" : "Pay " + c.Debt, 735, y + 40, 130,
                 () => Change(() => { if (leader) CompanyEconomy.PayUpkeep(State); else CompanyEconomy.Pay(State, c); }, () => Company()),
                 !State.Ended && (leader ? State.UpkeepDebt > 0 && State.Gold >= State.UpkeepDebt : c.Debt > 0 && State.Gold >= c.Debt));
         }
-        Button("Previous", 30, 595, 150, () => Company(Math.Max(0, rosterOffset - pageSize)), rosterOffset > 0);
-        Button("Next", 195, 595, 150, () => Company(rosterOffset + pageSize), rosterOffset + pageSize < roster.Length);
+        EndList();
     }
 
     string RosterSummary(CompanyCharacter c)
@@ -273,7 +324,7 @@ internal sealed class CompanyManagementUI
         string status = "XP " + progress + (c.Unit.HasEnoughExpToLevelUp() ? " <color=#F4D47B>LEVEL UP READY</color>" : "");
         return c.Unit.Name + " — " + SpeciesPolicy.DisplayName(c.Unit.Race) + " Lv" + c.Unit.Level + (leader ? " [Leader]" : "") +
             "\nHP " + c.Unit.Health + "/" + c.Unit.MaxHealth + (CompanyInjuries.DamageTier(c.Unit) > 0 ? " [" + CompanyInjuries.DamageName(c.Unit) + "]" : "") + " | " + status +
-            (leader ? "\n" : "\nInjuries " + c.Unit.Injuries.Count(CompanyInjuries.Temporary) + " | Old " + c.Unit.Injuries.Count(injury => !CompanyInjuries.Temporary(injury)) + " | ") +
+            "\nInjuries " + c.Unit.Injuries.Count(CompanyInjuries.Temporary) + (leader ? " | " : " | Old " + c.Unit.Injuries.Count(injury => !CompanyInjuries.Temporary(injury)) + " | ") +
             (leader ? "Upkeep " + CompanyEconomy.Upkeep(State) + "/week | Debt " + State.UpkeepDebt +
                 (State.UpkeepDebt > 0 ? " (due in " + Math.Max(0, State.UpkeepDueDay - State.ElapsedDays) + " days)" : "") :
                 "Wage " + CompanyEconomy.Wage(State, c) + "/week | Debt " + c.Debt) + "\nTraits: " + TraitNames(c.Unit);
@@ -292,16 +343,77 @@ internal sealed class CompanyManagementUI
     {
         var c = State.Characters.Find(x => x.Id == id);
         if (c == null) return;
-        string[] names = { "Status", "Customize", "Equipment", "Traits", "Injuries", "Background", "Level up" };
+        string[] names = { "Status", "Customize", "Equipment", "Traits", "Injuries", "Automation", "Background", "Level up" };
         Action[] actions = { () => MemberStatus(id), () => Customize(id), () => Member(id), () => MemberTraits(id),
-            () => view.Recovery.Injuries(id), () => Backstory(id, false), () => ChooseLevel(id) };
+            () => view.Recovery.Injuries(id), () => Automation(id), () => Backstory(id, false), () => ChooseLevel(id) };
         for (int i = 0; i < names.Length; i++)
         {
-            if ((i == 4 || i == 5) && id == State.LeaderId) continue;
-            if (i == 6 && !c.Unit.HasEnoughExpToLevelUp()) continue;
+            if (i == 6 && id == State.LeaderId) continue;
+            if (i == 5 && c.Unit.HasEnoughExpToLevelUp()) continue;
+            if (i == 7 && !c.Unit.HasEnoughExpToLevelUp()) continue;
             int index = i;
-            Button(names[i], 30 + i * 170, 590, 160, actions[index], names[i] != current && (i != 1 && i != 6 || !State.Busy));
+            Button(names[i], 30 + i * 150, 590, 140, actions[index], names[i] != current && (i != 1 && i != 5 && i != 7 || !State.Busy));
         }
+    }
+
+    void Automation(string id)
+    {
+        var c = State.Characters.Find(x => x.Id == id);
+        if (c == null || c.Unit.HasEnoughExpToLevelUp()) { MemberStatus(id); return; }
+        Clear(c.Unit.Name + " — automation");
+        var toggleGo = view.Panel("Automatic level-ups", Page.transform);
+        view.Place(toggleGo, 310, 160, 25, 25);
+        var surface = UITheme.Surface(toggleGo, UITheme.Control, true);
+        var toggle = toggleGo.AddComponent<Toggle>(); toggle.targetGraphic = surface;
+        var mark = view.Panel("Check", toggleGo.transform); view.Place(mark, 5, 5, 15, 15);
+        toggle.graphic = mark.AddComponent<Image>(); toggle.isOn = c.AutomaticLevelUps;
+        toggle.interactable = !State.Busy && !c.Unit.HasEnoughExpToLevelUp();
+        UITheme.StyleCheckmark(toggle); UITheme.StyleSelectable(toggle);
+        toggle.onValueChanged.AddListener(value => { if (!State.Busy && !c.Unit.HasEnoughExpToLevelUp()) c.AutomaticLevelUps = value; });
+        Text("Enable automatic level-ups", 350, 155, 500, 35, 18);
+        Text("Highest Priority", 125, 230, 170, 38, 16);
+        Text("Lowest Priority", 125, 455, 170, 38, 16);
+        Text("Hold-click and drag to rearrange the boxes.", 790, 230, 370, 70, 17);
+        var priority = CompanyEconomy.LevelPriority(State, c);
+        var rows = new RectTransform[priority.Length];
+        var marker = view.Panel("Drop position", Page.transform);
+        view.Place(marker, 770, 220, 10, 55);
+        var markerImage = UITheme.Surface(marker, UITheme.Accent);
+        markerImage.raycastTarget = false;
+        marker.SetActive(false);
+        for (int i = 0; i < priority.Length; i++)
+        {
+            int index = i;
+            var row = view.Panel("Priority " + i, Page.transform);
+            view.Place(row, 310, 220 + i * 75, 450, 55);
+            rows[i] = row.GetComponent<RectTransform>();
+            UITheme.Surface(row, UITheme.Control, true);
+            var label = view.Label(row.transform, WarbandStats.Name(priority[i]), 10, 5, 430, 45, 18);
+            label.alignment = TextAnchor.MiddleCenter;
+            var drag = row.AddComponent<CompanyPriorityDrag>();
+            drag.Page = Page.GetComponent<RectTransform>();
+            drag.CanDrag = () => !State.Busy && !c.Unit.HasEnoughExpToLevelUp();
+            drag.Preview = destination =>
+            {
+                marker.SetActive(destination >= 0);
+                if (destination >= 0) marker.GetComponent<RectTransform>().anchoredPosition = new Vector2(770, -(220 + destination * 75));
+                var order = Enumerable.Range(0, priority.Length).ToList();
+                if (destination >= 0) { order.Remove(index); order.Insert(destination, index); }
+                for (int position = 0; position < order.Count; position++)
+                    if (order[position] != index)
+                        rows[order[position]].anchoredPosition = new Vector2(310, -(220 + position * 75));
+            };
+            drag.Completed = destination =>
+            {
+                if (destination >= 0 && destination < priority.Length && destination != index)
+                {
+                    var reordered = priority.ToList(); var stat = reordered[index];
+                    reordered.RemoveAt(index); reordered.Insert(destination, stat); c.LevelPriority = reordered.ToArray();
+                }
+                Automation(id);
+            };
+        }
+        MemberNavigation(id, "Automation");
     }
 
     public void MemberStatus(string id)
@@ -311,12 +423,12 @@ internal sealed class CompanyManagementUI
         bool leader = id == State.LeaderId;
         var member = State.Members.Find(m => m.CharacterId == id);
         string progress = c.Unit.CurrentLevelExperience.ToString("0.#") + "/" + c.Unit.CurrentLevelExperienceRequired;
-        Text(SpeciesPolicy.DisplayName(c.Unit.Race) + "  Lv" + c.Unit.Level + (leader ? "  [Leader]" : member != null && member.Reserve ? "  [Reserve]" : "  [Active]") +
+        Text(SpeciesPolicy.DisplayName(c.Unit.Race) + "  Lv" + c.Unit.Level + (leader ? "  [Leader]" : "") + (member != null && member.Reserve ? "  [Reserve]" : "  [Active]") +
             "\nHP " + c.Unit.Health + "/" + c.Unit.MaxHealth + "  |  XP " + progress +
             (c.Unit.HasEnoughExpToLevelUp() ? "  |  LEVEL UP READY" : "") + "\n" + Stats(c.Unit) +
             (leader ? "\nUpkeep " + CompanyEconomy.Upkeep(State) + "/week | Debt " + State.UpkeepDebt :
                 "\nWage " + CompanyEconomy.Wage(State, c) + "/week | Debt " + c.Debt), 30, 145, 430, 130, 17);
-        Text("Traits\n" + TraitNames(c.Unit), 30, 305, 420, 200, 16);
+        Text("Traits\n" + TraitNames(c.Unit) + (c.Unit.UniversalSkills != null && c.Unit.UniversalSkills.Count > 0 ? "\n\nUniversal skills\n" + string.Join(", ", c.Unit.UniversalSkills.Select(CompanyEquipment.UniversalName).ToArray()) : ""), 30, 305, 420, 200, 16);
         Portrait(c, 602, 230, 2f);
         Text(leader ? (CompanyInjuries.DamageTier(c.Unit) == 0 ? "" : "Injuries\n" + CompanyInjuries.DamageName(c.Unit)) :
             "Injuries\n" + CompanyInjuries.Summary(c.Unit) + "\n\n" +
@@ -331,11 +443,11 @@ internal sealed class CompanyManagementUI
         var c = State.Characters.Find(x => x.Id == id); if (c == null) throw new InvalidOperationException("Member is unavailable.");
         Clear(c.Unit.Name + " — traits");
         var traits = c.Unit.GetTraits.Distinct().ToArray();
-        page = Math.Max(0, Math.Min(page, Math.Max(0, (traits.Length - 1) / 4 * 4)));
-        Text(traits.Length == 0 ? "None" : string.Join("\n\n", traits.Skip(page).Take(4).Select(TraitDescription).ToArray()), 30, 145, 1150, 350, 16);
-        int current = page;
-        Button("Previous", 30, 535, 150, () => MemberTraits(id, current - 4), current > 0);
-        Button("Next", 195, 535, 150, () => MemberTraits(id, current + 4), current + 4 < traits.Length);
+        BeginList("traits-" + id, 145, 335, Math.Max(335, traits.Length * 80));
+        for (int i = 0; i < traits.Length; i++) Text(TraitDescription(traits[i]), 30, 145 + i * 80, 1150, 76, 16);
+        if (traits.Length == 0) Text("None", 30, 145, 1150, 35, 16);
+        EndList();
+        if (c.Unit.UniversalSkills != null && c.Unit.UniversalSkills.Count > 0) Text("Universal skills: " + string.Join(", ", c.Unit.UniversalSkills.Select(CompanyEquipment.UniversalName).ToArray()), 30, 495, 1150, 35, 16);
         MemberNavigation(id, "Traits");
     }
 
@@ -420,7 +532,8 @@ internal sealed class CompanyManagementUI
         {
             int slot = i; var item = c.Unit.Items[i]; int x = 30 + (i / 5) * 610, y = 220 + (i % 5) * 57;
             Text(((CompanySlot)i) + ": " + (item == null ? "Empty" : item.Name), x, y, 375, 45, 17);
-            Button(item == null ? "Equip" : "Change / remove", x + 385, y, 200, () => Slot(c.Id, slot), !State.InBattle && !State.Busy);
+            if (slot < (int)CompanySlot.Spell1)
+                Button(item == null ? "Equip" : "Change / remove", x + 385, y, 200, () => Slot(c.Id, slot), !State.InBattle && !State.Busy);
         }
         if (c.Id != State.LeaderId) Button("Dismiss", 30, 535, 160, () => ConfirmDismiss(c.Id), !State.Busy);
         MemberNavigation(id, "Equipment");
@@ -429,19 +542,22 @@ internal sealed class CompanyManagementUI
     {
         return string.Join("  ", WarbandStats.Active.Select(stat => WarbandStats.ShortName(stat) + " " + unit.GetStat(stat)).ToArray());
     }
-    void ChooseLevel(string id)
+    void ChooseLevel(string id, bool fromCompany = false)
     {
         var c = State.Characters.Find(x => x.Id == id);
         if (c.LevelChoices == null) view.Mutate(() => CompanyEconomy.LevelChoices(State, c));
-        Clear("Choose a level-up improvement — " + c.Unit.Name);
+        Clear(c.Unit.Name + " has reached Level " + (c.Unit.Level + 1));
         int oldWage = CompanyEconomy.Wage(State, c), newWage = CompanyEconomy.WageForNextLevel(State, c);
-        Text(Stats(c.Unit) + "\nWeekly wage " + oldWage + " → " + newWage + " from the next regular payday.", 30, 135, 1170, 85, 18);
+        Text(Stats(c.Unit) + "\nWeekly wage " + oldWage + " → " + newWage + " from the next regular payday.", 30, 135, 760, 60, 18);
+        Portrait(c, 860, 145, 1.8f);
+        Text("Select an attribute to increase:", 30, 205, 700, 30, 18);
         var choices = c.LevelChoices ?? new Stat[0];
         for (int i = 0; i < choices.Length; i++)
         {
             Stat stat = choices[i];
-            Button(WarbandStats.Name(stat), 30 + i % 4 * 285, 230 + i / 4 * 70, 270,
-                () => Change(() => CompanyEconomy.Level(State, c, stat), () => MemberStatus(id)), !State.Busy);
+            Button(WarbandStats.Name(stat), 30 + i % 4 * 285, 245 + i / 4 * 70, 270,
+                () => Change(() => CompanyEconomy.Level(State, c, stat),
+                    () => { if (c.Unit.HasEnoughExpToLevelUp()) ChooseLevel(id, fromCompany); else if (fromCompany) Company(); else MemberStatus(id); }), !State.Busy);
         }
         MemberNavigation(id, "Level up");
     }
@@ -452,10 +568,10 @@ internal sealed class CompanyManagementUI
         var traits = c.Unit.GetTraits.Distinct().ToArray(); traitPage = Math.Max(0, Math.Min(traitPage, Math.Max(0, (traits.Length - 1) / 3 * 3)));
         Text(Stats(c.Unit) + "\n" + CompanyInjuries.Summary(c.Unit) + "\n" + HireQuote(c), 30, 145, 970, 75, 16);
         Text("Traits", 30, 220, 970, 30, 20);
-        Text(traits.Length == 0 ? "None" : string.Join("\n\n", traits.Skip(traitPage).Take(3).Select(TraitDescription).ToArray()), 30, 250, 970, 205, 15);
-        int tp = traitPage;
-        Button("Previous traits", 30, 460, 165, () => CandidateDetails(id, tp - 3), tp > 0);
-        Button("Next traits", 205, 460, 165, () => CandidateDetails(id, tp + 3), tp + 3 < traits.Length);
+        BeginList("candidate-traits-" + id, 250, 200, traits.Length * 70);
+        if (traits.Length == 0) Text("None", 30, 250, 970, 35, 15);
+        for (int i = 0; i < traits.Length; i++) Text(TraitDescription(traits[i]), 30, 250 + i * 70, 970, 66, 15);
+        EndList();
         Button("Background", 380, 460, 160, () => Backstory(id, true));
         Button("Injuries", 550, 460, 160, () => CandidateInjuries(id));
         Text("Equipment: " + string.Join(", ", c.Unit.Items.Where(item => item != null).Select(item => item.Name).ToArray()) +
@@ -471,10 +587,10 @@ internal sealed class CompanyManagementUI
         var injuries = c.Unit.Injuries.ToArray();
         page = Math.Max(0, Math.Min(page, Math.Max(0, (injuries.Length - 1) / 4 * 4)));
         Text(CompanyInjuries.Summary(c.Unit), 30, 145, 1100, 45, 17);
-        Text(injuries.Length == 0 ? "No injuries." : string.Join("\n\n", injuries.Skip(page).Take(4).Select(CompanyInjuries.Description).ToArray()), 30, 205, 1100, 270, 16);
-        int current = page;
-        Button("Previous", 30, 500, 150, () => CandidateInjuries(id, current - 4), current > 0);
-        Button("Next", 195, 500, 150, () => CandidateInjuries(id, current + 4), current + 4 < injuries.Length);
+        BeginList("candidate-injuries-" + id, 205, 280, injuries.Length * 70);
+        if (injuries.Length == 0) Text("No injuries.", 30, 205, 1100, 40, 16);
+        for (int i = 0; i < injuries.Length; i++) Text(CompanyInjuries.Description(injuries[i]), 30, 205 + i * 70, 1100, 66, 16);
+        EndList();
         Button("Recruit details", 360, 500, 190, () => CandidateDetails(id));
     }
     string HireQuote(CompanyCharacter c)
@@ -482,8 +598,8 @@ internal sealed class CompanyManagementUI
     void ConfirmDismiss(string id)
     {
         var c = State.Characters.Find(x => x.Id == id); Clear("Dismiss " + c.Unit.Name + "?");
-        Text("They keep their equipment and any debt owed. They may seek work in a town again.", 30, 170, 1150, 100);
-        Button("Confirm dismissal", 30, 320, 250, () => Change(() => CompanyEconomy.Leave(State, c), () => Company()));
+        Text("Removable equipment stays with the company. They keep their spells, training, and any debt owed.", 30, 170, 1150, 100);
+        Button("Confirm dismissal", 30, 320, 250, () => Change(() => CompanyEconomy.Dismiss(State, c), () => Company()));
         Button("Cancel", 300, 320, 180, () => Member(id));
         MemberNavigation(id, "");
     }
@@ -491,23 +607,23 @@ internal sealed class CompanyManagementUI
     {
         var c = State.Characters.Find(x => x.Id == id); Clear(c.Unit.Name + " — " + (CompanySlot)slot);
         var bag = State.Inventory.Where(item => CompanyEquipment.CanPlace(item, slot) && !State.Characters.Any(who => who.Unit.Items.Contains(item))).ToArray();
-        for (int i = 0; i < 5 && page + i < bag.Length; i++)
+        BeginList("equipment-" + id + "-" + slot, 175, 330, bag.Length * 63);
+        for (int i = 0; i < bag.Length; i++)
         {
-            Item item = bag[page + i]; int y = 175 + i * 63;
+            Item item = bag[i]; int y = 175 + i * 63;
             Text(item.Name + " — " + CompanyEquipment.Summary(item), 30, y, 900, 55);
             Button("Equip", 1010, y, 180, () => Change(() => CompanyEquipment.Equip(State, c, item, slot), () => Member(id)));
         }
+        EndList();
         Button("Remove current", 30, 520, 220, () => Change(() => CompanyEquipment.Equip(State, c, null, slot), () => Member(id)), c.Unit.Items[slot] != null);
-        Button("Previous", 270, 520, 160, () => Slot(id, slot, page - 5), page > 0);
-        Button("Next", 450, 520, 160, () => Slot(id, slot, page + 5), page + 5 < bag.Length);
         Button("Loadout", 640, 520, 160, () => Member(id));
         Text("Equipped: " + (c.Unit.Items[slot] == null ? "Empty" : c.Unit.Items[slot].Name + " — " + CompanyEquipment.Summary(c.Unit.Items[slot])), 30, 135, 1150, 38, 16);
         MemberNavigation(id, "");
     }
     public void Shop(int page = 0)
     {
-        var currentTown = Town(); Clear("Merchant", true);
-        var categories = new[] { "All", "Helmet", "Tunic", "Greaves", "Bracers", "Accessory", "Melee Weapon", "Ranged Weapon", "Spells" };
+        Town(); Clear("Merchant", true);
+        var categories = new[] { "All", "Helmet", "Tunic", "Greaves", "Bracers", "Accessory", "Melee Weapon", "Ranged Weapon" };
         for (int i = 0; i < categories.Length; i++)
         {
             int category = i - 1;
@@ -515,36 +631,135 @@ internal sealed class CompanyManagementUI
             view.Place(button.gameObject, ContentX(30 + i % 5 * 235), 140 + i / 5 * 43, ContentWidth(220), 36);
             if (category == shopCategory) UITheme.Surface(button.gameObject, UITheme.Section, true);
         }
-        var definitions = CompanyEquipment.AvailableAtTown(State, currentTown).Where(d => shopCategory < 0 || (int)d.Slot == shopCategory).ToArray();
-        page = Math.Max(0, Math.Min(page, Math.Max(0, (definitions.Length - 1) / 4 * 4)));
-        for (int i = 0; i < 4 && page + i < definitions.Length; i++)
+        var definitions = CompanyEquipment.Available(State).Where(d => d.Slot != CompanySlot.Spell1 && (shopCategory < 0 || (int)d.Slot == shopCategory)).ToArray();
+        page = 0;
+        BeginList("shop-" + shopCategory, 235, 280, definitions.Length * 54);
+        for (int i = 0; i < definitions.Length; i++)
         {
-            var d = definitions[page + i]; int y = 235 + i * 67;
-            string tierLabel = d.Slot == CompanySlot.Spell1
-                ? "Tier " + new[] { "I", "II", "III", "IV" }[d.SpellPowerTier - 1] + " " + CompanyEquipment.SpellCategoryName(d.SpellCategory) + " spell"
-                : d.Tier == 0 ? "Tier 0 (Baseline)" : "Tier " + new[] { "I", "II", "III" }[d.Tier - 1];
-            Text(d.Name + " — " + CompanyEquipment.SlotName(d.Slot) + " | " + tierLabel + "\n" + CompanyEquipment.Summary(d.Create()), 30, y, 910, 60);
-            Button("Buy " + d.Cost, 1010, y, 180, () => Change(() => CompanyEquipment.Buy(State, d.Id), () => Shop(page)), State.Gold >= d.Cost && !State.Busy);
+            var d = definitions[i]; int y = 235 + i * 54;
+            string tierLabel = d.Tier == 0 ? "Tier 0 (Baseline)" : "Tier " + new[] { "I", "II", "III" }[d.Tier - 1];
+            Text(d.Name + " — " + CompanyEquipment.SlotName(d.Slot) + " | " + tierLabel + "\n" + CompanyEquipment.Summary(d.Create()), 30, y, 910, 52, 15);
+            Button("Buy " + d.Cost, 1010, y, 180, () =>
+            {
+                if ((int)d.Slot <= (int)CompanySlot.Ranged) ShopAssign(d.Id, page);
+                else Change(() => CompanyEquipment.Buy(State, d.Id), () => Shop(page));
+            }, State.Gold >= d.Cost && !State.Busy);
         }
         if (definitions.Length == 0) Text("No items in this category.", 30, 240, 1100, 40);
-        Button("Previous", 30, 520, 160, () => Shop(page - 4), page > 0);
-        Button("Next", 210, 520, 160, () => Shop(page + 4), page + 4 < definitions.Length);
+        EndList();
         Button("Sell spare gear", 390, 520, 220, () => Sell());
         int tier = CompanyEquipment.UnlockedTier(State.Reputation);
-        Text(tier < 3 ? "Next gear tier: reputation " + CompanyEquipment.RequiredReputation(tier + 1) : "All gear tiers available", 30, 565, 1170, 24, 16);
+        Text(tier < 9 ? "Next gear tier: reputation " + CompanyEquipment.RequiredReputation(tier + 1) : "All gear tiers available", 30, 565, 1170, 24, 16);
+    }
+    void ShopAssign(string id, int shopPage, int page = 0)
+    {
+        Town(); var definition = CompanyEquipment.Find(id); Clear("Buy " + definition.Name, true);
+        var roster = State.Members.Select(m => State.Characters.Find(c => c.Id == m.CharacterId)).Where(c => c != null).ToArray();
+        page = 0;
+        BeginList("shop-assign-" + id, 155, 350, roster.Length * 86);
+        for (int i = 0; i < roster.Length; i++)
+        {
+            var character = roster[i]; int y = 155 + i * 86;
+            Portrait(character, 30, y, .6f);
+            var best = WarbandStats.Active.OrderByDescending(stat => character.Unit.GetStat(stat)).Take(2)
+                .Select(stat => stat + " " + character.Unit.GetStat(stat));
+            Text(character.Unit.Name + " | " + SpeciesPolicy.DisplayName(character.Unit.Race) + " | Level " + character.Unit.Level + " | " + string.Join(" | ", best.ToArray()) + "\nEquipped: " + (character.Unit.Items[(int)definition.Slot]?.Name ?? "Empty"), 135, y, 740, 75, 16);
+            Button("Buy and equip", 950, y, 200,
+                () => Change(() => CompanyEquipment.BuyAndEquip(State, id, character), () => Shop(shopPage)),
+                !State.Busy && State.Gold >= definition.Cost);
+        }
+        EndList();
+        Button("Buy to inventory", 390, 520, 230,
+            () => Change(() => CompanyEquipment.Buy(State, id), () => Shop(shopPage)), !State.Busy && State.Gold >= definition.Cost);
+        Button("Cancel", 640, 520, 160, () => Shop(shopPage));
+    }
+    public void Trainer(int page = 0)
+    {
+        var town = Town(); Clear("Trainer", true);
+        var categories = new[] { "Warrior Spells", "Archer Spells", "Mage Spells", "Universal Skills" };
+        for (int i = 0; i < categories.Length; i++)
+        {
+            int category = i;
+            Button(categories[i], 30 + i * 250, 140, 230, () => { trainerCategory = category; Trainer(); });
+        }
+        if (trainerCategory == 3)
+        {
+            var skills = CompanyEquipment.UniversalIds.Where(id => CompanyEquipment.UniversalUnlocked(State, id)).ToArray();
+            page = 0;
+            BeginList("trainer-skills", 205, 310, skills.Length * 72);
+            for (int i = 0; i < skills.Length; i++)
+            {
+                string id = skills[i]; int y = 205 + i * 72;
+                string effect = id == "weight-training" ? "Carried prey does not reduce AP." : id.StartsWith("accelerated-training-") ? "Immediately grants XP to reach the named level." : id == "giant-slayer" ? "+20% damage against bosses." : "+10% chance to escape when swallowed.";
+                Text(CompanyEquipment.UniversalName(id) + " — " + effect, 30, y, 900, 62, 16);
+                Button("Learn " + CompanyEquipment.UniversalCost(id), 1010, y, 180, () => TrainerUniversal(id), State.Gold >= CompanyEquipment.UniversalCost(id) && !State.Busy);
+            }
+            EndList();
+            return;
+        }
+        var definitions = trainerCategory == 0 ? new[] { "ability.push", "ability.gut-punch", "ability.defend", "ability.rush" }.Select(CompanyEquipment.Find).ToArray() :
+            trainerCategory == 1 ? new[] { "ability.called-shot", "ability.pin-down", "ability.suppress" }.Select(CompanyEquipment.Find).ToArray() :
+            CompanyEquipment.AvailableAtTown(State, town).Where(d => d.Slot == CompanySlot.Spell1).ToArray();
+        page = 0;
+        BeginList("trainer-" + trainerCategory, 205, 310, definitions.Length * 56);
+        for (int i = 0; i < definitions.Length; i++)
+        {
+            var d = definitions[i]; int y = 205 + i * 56;
+            Text(d.Name + " — " + CompanyEquipment.Summary(d.Create()), 30, y, 900, 52, 15);
+            Button("Learn " + d.Cost, 1010, y, 180, () => TrainerAssign(d.Id), State.Gold >= d.Cost && !State.Busy);
+        }
+        EndList();
+    }
+    void TrainerUniversal(string id, int page = 0)
+    {
+        Town(); Clear("Learn " + CompanyEquipment.UniversalName(id), true);
+        var roster = State.Members.Select(m => State.Characters.Find(c => c.Id == m.CharacterId)).Where(c => c != null).ToArray();
+        page = 0;
+        BeginList("TrainerUniversal-" + id, 155, 350, roster.Length * 86);
+        for (int i = 0; i < roster.Length; i++)
+        {
+            var character = roster[i]; int y = 155 + i * 86;
+            Portrait(character, 30, y, .6f);
+            Text(character.Unit.Name, 135, y, 555, 75, 16);
+            bool learned = character.Unit.HasUniversalSkill(id);
+            int level = CompanyEquipment.UniversalTrainingLevel(id);
+            bool eligible = level == 0 || CompanyEconomy.EarnedWageLevel(character.Unit) < level;
+            Button(learned ? "Learned" : eligible ? "Learn " + CompanyEquipment.UniversalCost(id) : "Level reached", 950, y, 200,
+                () => Change(() => CompanyEquipment.LearnUniversal(State, id, character), () => TrainerUniversal(id, page)),
+                !learned && eligible && !State.Busy && State.Gold >= CompanyEquipment.UniversalCost(id));
+        }
+        EndList();
+        Button("Cancel", 390, 520, 160, () => Trainer());
+    }
+    void TrainerAssign(string id, int page = 0)
+    {
+        Town(); var definition = CompanyEquipment.Find(id); Clear("Learn " + definition.Name, true);
+        var roster = State.Members.Select(m => State.Characters.Find(c => c.Id == m.CharacterId)).Where(c => c != null).ToArray();
+        page = 0;
+        BeginList("TrainerAssign-" + id, 155, 350, roster.Length * 86);
+        for (int i = 0; i < roster.Length; i++)
+        {
+            var character = roster[i]; int y = 155 + i * 86;
+            Portrait(character, 30, y, .6f);
+            Text(character.Unit.Name + "\n1: " + (character.Unit.Items[7]?.Name ?? "Empty") + "    2: " + (character.Unit.Items[8]?.Name ?? "Empty"), 135, y, 555, 75, 16);
+            Button("Replace slot 1", 740, y, 200, () => Change(() => CompanyEquipment.Learn(State, id, character, 7), () => Trainer()), !State.Busy && State.Gold >= definition.Cost);
+            Button("Replace slot 2", 950, y, 200, () => Change(() => CompanyEquipment.Learn(State, id, character, 8), () => Trainer()), !State.Busy && State.Gold >= definition.Cost);
+        }
+        EndList();
+        Button("Cancel", 390, 520, 160, () => Trainer());
     }
     void Sell(int page = 0)
     {
         Town(); Clear("Sell unequipped gear", true);
         var bag = State.Inventory.Where(item => !State.Characters.Any(c => c.Unit.Items.Contains(item))).ToArray();
-        for (int i = 0; i < 5 && page + i < bag.Length; i++)
+        BeginList("sell", 175, 330, bag.Length * 63);
+        for (int i = 0; i < bag.Length; i++)
         {
-            var item = bag[page + i]; int y = 175 + i * 63; Text(item.Name, 30, y, 850, 45);
+            var item = bag[i]; int y = 175 + i * 63; Text(item.Name, 30, y, 850, 45);
             int price = CompanyEquipment.Find(item.CompanyDefinitionId).Cost / 2;
             Button("Sell " + price, 1010, y, 180, () => Change(() => CompanyEquipment.Sell(State, item), () => Sell(page)), !State.Busy);
         }
-        Button("Previous", 30, 520, 160, () => Sell(page - 5), page > 0);
-        Button("Next", 210, 520, 160, () => Sell(page + 5), page + 5 < bag.Length);
+        EndList();
     }
     internal void BrowseCheckpoints(string directory = null, int page = 0)
     {
@@ -552,14 +767,14 @@ internal sealed class CompanyManagementUI
     }
     public void Decision()
     {
-        Clear(State.PendingDecisionKind == "Upkeep" ? (State.UpkeepDebt > 0 ? "Critical danger of insolvency" : "Upkeep settled") : State.PendingDecisionKind == "Departures" ? "Mercenaries left the company" : State.PendingDecisionKind == "Contracts" ? "Contracts expired" : "Unpaid wages");
+        Clear(State.PendingDecisionKind == "Upkeep" ? (State.UpkeepDebt > 0 ? "Critical danger of insolvency" : "Upkeep settled") : State.PendingDecisionKind == "Departures" ? "Mercenaries left the company" : State.PendingDecisionKind == "Contracts" ? "Contracts expired" : State.PendingDecisionKind == "Injuries" ? "Old injuries" : "Unpaid wages");
         if (State.PendingDecisionKind == "Departures")
         {
             Text(CompanyWages.DepartureMessage(State), 30, 165, 1170, 270);
             Button("OK", 30, 470, 220, Acknowledge);
             return;
         }
-        if (State.PendingDecisionKind == "Contracts")
+        if (State.PendingDecisionKind == "Contracts" || State.PendingDecisionKind == "Injuries")
         {
             Text(State.PendingDecision, 30, 165, 1170, 270);
             Button("OK", 30, 470, 220, Acknowledge);
@@ -587,4 +802,47 @@ internal sealed class CompanyManagementUI
     }
     void Acknowledge()
     { view.ResolveDecision(); }
+}
+
+internal sealed class CompanyPriorityDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+{
+    internal RectTransform Page;
+    internal Func<bool> CanDrag;
+    internal Action<int> Completed;
+    internal Action<int> Preview;
+    Vector2 startPointer, startPosition;
+    bool dragging;
+
+    public void OnBeginDrag(PointerEventData eventData)
+    {
+        if (CanDrag == null || !CanDrag() || !RectTransformUtility.ScreenPointToLocalPointInRectangle(Page, eventData.position, eventData.pressEventCamera, out startPointer)) return;
+        startPosition = ((RectTransform)transform).anchoredPosition;
+        dragging = true; transform.SetAsLastSibling();
+        if (Preview != null) Preview(Destination(eventData));
+    }
+    public void OnDrag(PointerEventData eventData)
+    {
+        Vector2 position;
+        if (dragging && RectTransformUtility.ScreenPointToLocalPointInRectangle(Page, eventData.position, eventData.pressEventCamera, out position))
+        {
+            ((RectTransform)transform).anchoredPosition = startPosition + new Vector2(0, position.y - startPointer.y);
+            if (Preview != null) Preview(Destination(eventData));
+        }
+    }
+    public void OnEndDrag(PointerEventData eventData)
+    {
+        if (!dragging) return;
+        dragging = false;
+        Completed(Destination(eventData));
+    }
+    int Destination(PointerEventData eventData)
+    {
+        Vector2 position;
+        if (CanDrag() && RectTransformUtility.ScreenPointToLocalPointInRectangle(Page, eventData.position, eventData.pressEventCamera, out position))
+        {
+            float y = Page.rect.yMax - position.y;
+            if (y >= 210 && y <= 520) return Mathf.Clamp(Mathf.FloorToInt((y - 210) / 75), 0, 3);
+        }
+        return -1;
+    }
 }

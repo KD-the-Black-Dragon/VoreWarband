@@ -1,4 +1,8 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-01: Preserve damaging terrain source units.
+// 2026-11-30: Share role-aware frontline classification for deployment and opening coordination.
+// 2026-11-30: Preserve displacement when Push downs its target.
+// 2026-11-30: Push a target directly away without spending its AP or triggering opportunity attacks.
 // 2026-11-06: Record the owner of newly created tactical hazards (spec 40C).
 // Modified for the VoreWar mercenary-company conversion.
 // 2026-10-30: 04B2: Replace callback prose with neutral action and status notices.
@@ -18,6 +22,17 @@ using UnityEngine;
 
 static class TacticalUtilities
 {
+    internal static bool IsFrontline(Unit unit)
+    {
+        if (unit == null) return false;
+        int strength = unit.GetStat(Stat.Strength);
+        int agility = unit.GetStat(Stat.Agility);
+        int intelligence = unit.GetStat(Stat.Intelligence);
+        // Natural casters without bows still belong with the supporting units.
+        if (unit.HasTrait(Traits.NaturalCaster) &&
+            (unit.GetBestMelee() == unit.ItemCatalog.Claws || (intelligence >= strength && intelligence >= agility))) return false;
+        return unit.GetBestRanged() == null || (strength >= agility && strength >= intelligence);
+    }
     static Dictionary<Traits, List<Actor_Unit>> linkedUnits;
     static TacticalTileType[,] tiles;
     static bool[,] blockedTiles;
@@ -280,6 +295,21 @@ static class TacticalUtilities
             return;
         damage *= 1.2f;
         return;
+    }
+
+    static internal void PushBack(Actor_Unit attacker, Actor_Unit target)
+    {
+        int direction = attacker.DiffToDirection(target.Position.x - attacker.Position.x, target.Position.y - attacker.Position.y);
+        var destination = target.GetTile(target.Position, direction);
+        if (!OpenTile(destination, target)) return;
+        int movement = target.Movement; bool moved = target.MovedThisTurn;
+        try
+        {
+            target.Movement = Math.Max(3, movement);
+            target.MovedThisTurn = false;
+            target.ForcePushTo(destination, tiles, Config.TacticalPlayerMovementDelay);
+        }
+        finally { target.Movement = movement; target.MovedThisTurn = moved; }
     }
 
     static internal void KnockBack(Actor_Unit Attacker, Actor_Unit Target)
@@ -745,7 +775,7 @@ static class TacticalUtilities
         return Units.FirstOrDefault(actor => actor.Unit == unit);
     }
 
-    static internal void CreateEffect(Vec2i location, TileEffectType type, int areaOfEffect, float strength, int duration, int? ownerSide = null)
+    static internal void CreateEffect(Vec2i location, TileEffectType type, int areaOfEffect, float strength, int duration, int? ownerSide = null, Unit source = null)
     {
         for (int x = location.x - areaOfEffect; x <= location.x + areaOfEffect; x++)
         {
@@ -754,7 +784,7 @@ static class TacticalUtilities
                 if (x < 0 || y < 0 || x > tiles.GetUpperBound(0) || y > tiles.GetUpperBound(1))
                     continue;
                 Vec2 position = new Vec2(x, y);
-                TileEffect effect = new TileEffect(duration, strength, type) { OwnerSide = ownerSide };
+                TileEffect effect = new TileEffect(duration, strength, type) { OwnerSide = ownerSide, Source = source };
                 State.GameManager.TacticalMode.ActiveEffects[position] = effect;
                 switch (type)
                 {
@@ -770,7 +800,7 @@ static class TacticalUtilities
 
     }
 
-    static internal void CreateEffectWithPattern(Vec2i location, Vec2i unit, TileEffectType type, float strength, int duration, int[,] pattern, AreaOfEffectType aoeType)
+    static internal void CreateEffectWithPattern(Vec2i location, Vec2i unit, TileEffectType type, float strength, int duration, int[,] pattern, AreaOfEffectType aoeType, Unit source = null)
     {
         List<Vec2i> tile_positions;
         int target_box = (int)((Math.Sqrt(pattern.Length) / 2) - 0.5);
@@ -782,7 +812,7 @@ static class TacticalUtilities
             tile_positions = TilesOnPattern(location, pattern, target_box);
         foreach (Vec2i position in tile_positions)
         {
-            TileEffect effect = new TileEffect(duration, strength, type);
+            TileEffect effect = new TileEffect(duration, strength, type) { Source = source };
             State.GameManager.TacticalMode.ActiveEffects[position] = effect;
             switch (type)
             {

@@ -1,4 +1,9 @@
 // Modified for the VoreWar mercenary-company conversion.
+// 2026-12-19: Display each member's level-based treatment cost.
+// 2026-12-05: Revise campaign balance, recovery and player feedback from playtesting.
+// See CHANGES.md for the fork's change record and License.txt for GPL-3.0 terms.
+// Modified for the VoreWar mercenary-company conversion.
+// 2026-12-04: Use scrolling injury and treatment lists.
 // 2026-11-25: Include accumulated damage among injury details.
 // 2026-11-13: Keep shared member navigation available from injury details.
 // 2026-11-12: Simplify injury and treatment screen text.
@@ -23,17 +28,16 @@ internal sealed class CompanyRecoveryUI
     internal CompanyRecoveryUI(CompanyCampaignView view, CompanyManagementUI ui) { this.view = view; this.ui = ui; }
     internal void Injuries(string id, int page = 0)
     {
-        if (id == State.LeaderId) { ui.MemberStatus(id); return; }
         var c = State.Characters.Single(x => x.Id == id); ui.Clear(c.Unit.Name + " — injuries and recovery");
         ui.Text("HP " + c.Unit.Health + "/" + c.Unit.MaxHealth + " | " + CompanyInjuries.Summary(c.Unit) +
             (CompanyInjuries.Leader(c.Unit) ? "\nThe leader never develops permanent old injuries." : ""), 30, 140, 1190, 68);
         var injuries = c.Unit.Injuries.Select(CompanyInjuries.Description).ToList();
         if (CompanyInjuries.DamageTier(c.Unit) > 0) injuries.Insert(0, CompanyInjuries.DamageDescription(c.Unit));
         if (injuries.Count == 0) ui.Text("No injuries.", 30, 240, 1160, 80);
-        for (int i = 0; i < 5 && page + i < injuries.Count; i++)
-            ui.Text(injuries[page + i], 30, 225 + i * 57, 1170, 54);
-        ui.Button("Previous", 30, 535, 150, () => Injuries(id, page - 5), page > 0);
-        ui.Button("Next", 195, 535, 150, () => Injuries(id, page + 5), page + 5 < injuries.Count);
+        ui.BeginList("injuries-" + id, 225, 300, injuries.Count * 57);
+        for (int i = 0; i < injuries.Count; i++)
+            ui.Text(injuries[i], 30, 225 + i * 57, 1170, 54);
+        ui.EndList();
         ui.Button("Town treatment", 370, 535, 250, () => Treatment(), !State.Busy && State.Towns.Any(t => t.Tile == State.Position));
         ui.MemberNavigation(id, "Injuries");
     }
@@ -42,20 +46,21 @@ internal sealed class CompanyRecoveryUI
         if (State.Preview || !State.Towns.Any(t => t.Tile == State.Position)) throw new InvalidOperationException("Visit a town for treatment.");
         ui.Clear("Town treatment", true);
         ui.Text("Pay for treatment.", 30, 140, 1190, 68);
-        var members = State.Members.Where(m => m.CharacterId != State.LeaderId).Select(m => State.Characters.Single(c => c.Id == m.CharacterId)).ToArray();
-        for (int i = 0; i < 4 && page + i < members.Length; i++)
+        var members = State.Members.Select(m => State.Characters.Single(c => c.Id == m.CharacterId)).ToArray();
+        page = 0;
+        ui.BeginList("treatment", 225, 300, members.Length * 70);
+        for (int i = 0; i < members.Length; i++)
         {
-            var c = members[page + i]; int y = 225 + i * 70;
+            var c = members[i]; int y = 225 + i * 70; int cost = CompanyInjuries.TreatmentCost(c.Unit);
             ui.Text(c.Unit.Name + " — HP " + c.Unit.Health + "/" + c.Unit.MaxHealth + "\n" + CompanyInjuries.Summary(c.Unit), 30, y, 750, 63);
             ui.Button("Injuries", 800, y, 160, () => Injuries(c.Id));
-            ui.Button("Treat: " + CompanyInjuries.TreatmentCost, 985, y, 205, () =>
+            ui.Button("Treat: " + cost, 985, y, 205, () =>
             {
                 try { view.Mutate(() => CompanyInjuries.Treat(State, c.Id)); }
                 catch { Treatment(page); throw; }
                 Treatment(page);
-            }, !State.Busy && State.Gold >= CompanyInjuries.TreatmentCost && CompanyInjuries.CanTreat(c.Unit));
+            }, !State.Busy && State.Gold >= cost && CompanyInjuries.CanTreat(c.Unit));
         }
-        ui.Button("Previous", 30, 535, 150, () => Treatment(page - 4), page > 0);
-        ui.Button("Next", 195, 535, 150, () => Treatment(page + 4), page + 4 < members.Length);
+        ui.EndList();
     }
 }
